@@ -6,6 +6,7 @@
 ![PyQt6](https://img.shields.io/badge/UI-PyQt6-41CD52?logo=qt&logoColor=white)
 ![Windows](https://img.shields.io/badge/platform-Windows-0078D4?logo=windows&logoColor=white)
 [![Tests](https://github.com/babab0ey/cadence/actions/workflows/tests.yml/badge.svg)](https://github.com/babab0ey/cadence/actions/workflows/tests.yml)
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 
 ![Главное окно просмотрщика](assets/screenshots/main-window-dark.png)
 
@@ -126,6 +127,16 @@ tests/      автоматические регрессионные тесты
 docs/       приватность и чек‑лист публикации
 scripts/    проверка релиза и генерация синтетических медиа
 ```
+
+## Лицензия
+
+Copyright © 2026 babab0ey.
+
+Cadence — свободное программное обеспечение, распространяемое на условиях [GNU General Public License v3.0 only](LICENSE).
+
+Вы можете использовать, изучать, изменять и распространять программу в соответствии с условиями лицензии. Производные работы, распространяемые публично, также должны сохранять GPL-3.0 и предоставлять соответствующий исходный код.
+
+Сторонние библиотеки, шрифты и иконки остаются под условиями своих соответствующих лицензий.
 
 ## Благодарности
 
