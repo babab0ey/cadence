@@ -53,36 +53,6 @@ class FinalPolishTests(unittest.TestCase):
         self.assertEqual(window.windowTitle(), "Просмотр снимков — Иванова И.И. — 2024-03-15")
         window.close()
 
-    def test_first_run_welcome_is_shown_only_once(self):
-        with tempfile.TemporaryDirectory(prefix="welcome settings ") as directory:
-            settings_path = str(Path(directory) / "viewer.ini")
-            first_settings = QtCore.QSettings(settings_path, QtCore.QSettings.Format.IniFormat)
-            first_messages = []
-            first = DICOMViewer(settings=first_settings)
-            first._notify = lambda *args, **kwargs: first_messages.append((args, kwargs))
-            first.show()
-            QtTest.QTest.qWait(550)
-            self.app.processEvents()
-
-            self.assertEqual(len(first_messages), 1)
-            self.assertEqual(first_messages[0][0][:3], (
-                "info",
-                "Добро пожаловать!",
-                "Нажмите «Открыть папку», чтобы загрузить снимки.",
-            ))
-            first.close()
-
-            restored_settings = QtCore.QSettings(settings_path, QtCore.QSettings.Format.IniFormat)
-            restored_messages = []
-            restored = DICOMViewer(settings=restored_settings)
-            restored._notify = lambda *args, **kwargs: restored_messages.append((args, kwargs))
-            restored.show()
-            QtTest.QTest.qWait(550)
-            self.app.processEvents()
-
-            self.assertEqual(restored_messages, [])
-            restored.close()
-
     def test_viewport_drop_loads_complete_parent_study(self):
         with tempfile.TemporaryDirectory(prefix="drop study ") as directory:
             root = Path(directory)
@@ -100,6 +70,9 @@ class FinalPolishTests(unittest.TestCase):
             window.all_views[0].dropEvent(event)
 
             self.assertTrue(event.isAccepted())
+            deadline = time.monotonic() + 2
+            while not loaded and time.monotonic() < deadline:
+                QtTest.QTest.qWait(10)
             self.assertEqual({Path(path).name for path in loaded}, {first.name, second.name})
             self.assertEqual(window.last_opened_folder, str(root))
             window.close()
@@ -117,6 +90,9 @@ class FinalPolishTests(unittest.TestCase):
             window.sidebar.list_view.dropEvent(event)
 
             self.assertTrue(event.isAccepted())
+            deadline = time.monotonic() + 2
+            while not loaded and time.monotonic() < deadline:
+                QtTest.QTest.qWait(10)
             self.assertEqual(loaded, [str(dicom)])
             window.close()
 

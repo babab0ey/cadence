@@ -1,4 +1,5 @@
 import numpy as np
+from PIL import Image
 
 
 DEFAULT_CHUNK_ROWS = 256
@@ -196,19 +197,28 @@ def apply_brightness_contrast(
     if brightness == 0.0 and contrast == 1.0 and not negative and out is None:
         return image_array_8bit
 
+    # Each input intensity has exactly one output. Map the 256 possible
+    # intensities once, without a full-frame floating-point buffer.
     output = _prepare_output(image_array_8bit, out)
-    contrast_value = np.float32(contrast)
-    brightness_value = np.float32(brightness)
-    for row_slice in _iter_row_slices(image_array_8bit, chunk_rows):
-        chunk = np.array(image_array_8bit[row_slice], dtype=np.float32, copy=True)
-        np.subtract(chunk, np.float32(128.0), out=chunk)
-        np.multiply(chunk, contrast_value, out=chunk)
-        np.add(chunk, np.float32(128.0) + brightness_value, out=chunk)
-        np.clip(chunk, 0.0, 255.0, out=chunk)
-        if negative:
-            np.subtract(255.0, chunk, out=chunk)
-        output[row_slice] = chunk.astype(np.uint8)
-        del chunk
+    levels = np.arange(256, dtype=np.float32)
+    levels -= np.float32(128.0)
+    levels *= np.float32(contrast)
+    levels += np.float32(128.0) + np.float32(brightness)
+    np.clip(levels, 0.0, 255.0, out=levels)
+    if negative:
+        np.subtract(255.0, levels, out=levels)
+    lut = levels.astype(np.uint8)
+    if image_array_8bit.ndim == 2:
+        grayscale_lut = lut.tolist()
+        for row_slice in _iter_row_slices(image_array_8bit, chunk_rows):
+            source = Image.fromarray(image_array_8bit[row_slice])
+            output[row_slice] = np.asarray(source.point(grayscale_lut))
+    elif image_array_8bit.ndim == 3 and image_array_8bit.shape[2] == 4:
+        output[..., :3] = lut[image_array_8bit[..., :3]]
+        output[..., 3] = image_array_8bit[..., 3]
+    else:
+        for row_slice in _iter_row_slices(image_array_8bit, chunk_rows):
+            output[row_slice] = lut[image_array_8bit[row_slice]]
     return output
 
 

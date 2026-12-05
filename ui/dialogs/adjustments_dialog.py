@@ -2,12 +2,11 @@
 
 from PyQt6 import QtCore, QtWidgets
 from PyQt6.QtCore import Qt
-from qfluentwidgets import Slider, SwitchButton
 
-from ui.dialogs.base_dialog import ClaudeDialog
+from ui.dialogs.base_dialog import ViewerDialog
 
 
-class AdjustmentsDialog(ClaudeDialog):
+class AdjustmentsDialog(ViewerDialog):
     brightnessChanged = QtCore.pyqtSignal(int)
     contrastChanged = QtCore.pyqtSignal(int)
     negativeChanged = QtCore.pyqtSignal(bool)
@@ -17,11 +16,11 @@ class AdjustmentsDialog(ClaudeDialog):
     def __init__(self, brightness, contrast, negative, is_dark_theme, parent=None):
         super().__init__(
             "Яркость и контраст",
-            "Изменения сразу видны на снимке",
+            "Настройки применяются к открытым снимкам",
             is_dark_theme,
             parent,
         )
-        self.setMinimumSize(560, 470)
+        self.setMinimumSize(528, 432)
         self._original_brightness = brightness
         self._original_contrast = contrast
         self._original_negative = negative
@@ -44,28 +43,24 @@ class AdjustmentsDialog(ClaudeDialog):
         switches.setObjectName("sectionCard")
         switches_layout = QtWidgets.QVBoxLayout(switches)
         switches_layout.setContentsMargins(16, 14, 16, 14)
-        self.negative_check = SwitchButton()
+        self.negative_check = QtWidgets.QCheckBox("Негатив")
         self.negative_check.setChecked(negative)
-        self.negative_check.setOnText("Негатив включён")
-        self.negative_check.setOffText("Обычное изображение")
         switches_layout.addWidget(self.negative_check)
-        self.optimize_check = SwitchButton()
+        self.optimize_check = QtWidgets.QCheckBox("Применять только по кнопке")
         self.optimize_check.setChecked(False)
-        self.optimize_check.setOnText("Применять после нажатия кнопки")
-        self.optimize_check.setOffText("Показывать изменения сразу")
         self.optimize_check.setToolTip("Включите на очень слабом компьютере")
         switches_layout.addWidget(self.optimize_check)
         self.content_layout.addWidget(switches)
         self.content_layout.addStretch()
 
         self.add_footer_button("Сбросить", self._reset_values, "ghost", "rotate-ccw")
-        self.add_footer_button("Отмена", self._on_rejected, "secondary")
+        self.add_footer_button("Отмена", self.reject, "secondary")
         apply_button = self.add_footer_button("Применить", self._on_accepted, "primary", "check")
         apply_button.setDefault(True)
 
         self.brightness_slider.valueChanged.connect(self._on_brightness_changed)
         self.contrast_slider.valueChanged.connect(self._on_contrast_changed)
-        self.negative_check.checkedChanged.connect(self._on_negative_changed)
+        self.negative_check.toggled.connect(self._on_negative_changed)
 
     @staticmethod
     def _slider_row(parent_layout, title, minimum, maximum, value, percent=False):
@@ -80,7 +75,7 @@ class AdjustmentsDialog(ClaudeDialog):
         label.setProperty("role", "caption")
         heading.addWidget(label)
         layout.addLayout(heading)
-        slider = Slider()
+        slider = QtWidgets.QSlider()
         slider.setOrientation(Qt.Orientation.Horizontal)
         slider.setRange(minimum, maximum)
         slider.setValue(value)
@@ -117,11 +112,10 @@ class AdjustmentsDialog(ClaudeDialog):
         )
         self.accept()
 
-    def _on_rejected(self):
-        if self.optimize_check.isChecked():
-            self.valuesApplied.emit(
-                self._original_brightness,
-                int(self._original_contrast * 100),
-                self._original_negative,
-            )
-        self.reject()
+    def reject(self):
+        self.valuesApplied.emit(
+            self._original_brightness,
+            round(self._original_contrast * 100),
+            self._original_negative,
+        )
+        super().reject()

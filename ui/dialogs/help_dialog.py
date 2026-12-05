@@ -5,7 +5,7 @@ from PyQt6.QtCore import Qt
 
 from resources.design_tokens import theme_tokens
 from resources.icons import make_pixmap
-from ui.dialogs.base_dialog import ClaudeDialog
+from ui.dialogs.base_dialog import ViewerDialog
 
 
 class HelpRow(QtWidgets.QFrame):
@@ -31,11 +31,12 @@ class HelpRow(QtWidgets.QFrame):
         layout.addLayout(text, 1)
 
 
-class HelpDialog(ClaudeDialog):
+class HelpDialog(ViewerDialog):
     def __init__(self, parent=None):
         dark = bool(getattr(parent, "is_dark_theme", False))
         super().__init__("Как пользоваться", "Главные действия мышью и клавиатурой", dark, parent)
-        self.setMinimumSize(650, 670)
+        self.setMinimumSize(540, 440)
+        self.resize(620, 540)
 
         scroll = QtWidgets.QScrollArea()
         scroll.setFrameShape(QtWidgets.QFrame.Shape.NoFrame)
@@ -62,6 +63,8 @@ class HelpDialog(ClaudeDialog):
             ("keyboard", "Esc", "Выйти из полноэкранного просмотра"),
             ("keyboard", "Alt + колёсико", "Предыдущий или следующий кадр"),
             ("folder-open", "Ctrl + Shift + O", "Открыть папку с исследованием"),
+            ("copy", "Ctrl + C", "Кликните по снимку, чтобы скопировать весь текущий кадр"),
+            ("copy-grid", "Ctrl + Shift + C", "Скопировать текущую раскладку одной картинкой"),
             ("info", "Ctrl + I", "Открыть информацию о пациенте"),
         ):
             keyboard.layout().addWidget(HelpRow(*args, dark, keyboard))

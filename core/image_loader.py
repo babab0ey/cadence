@@ -1,10 +1,11 @@
-import gc
+import math
 import json
 import os
 
 import numpy as np
 import pydicom
 from pydicom.errors import InvalidDicomError
+from pydicom.misc import is_dicom
 
 from core.errors import (
     CorruptFileError,
@@ -164,7 +165,10 @@ def _safe_float(value, default, file_path, field_name):
     if value in (None, ""):
         return default
     try:
-        return float(_first_value(value))
+        number = float(_first_value(value))
+        if not math.isfinite(number):
+            raise ValueError("Ожидалось конечное число")
+        return number
     except (TypeError, ValueError, OverflowError) as exc:
         raise InvalidMetadataError(
             file_path,
@@ -186,6 +190,17 @@ def _validate_pixel_array(array, file_path):
             file_path,
             f"Размер {width}x{height} превышает безопасный предел {MAX_IMAGE_PIXELS} пикселей",
         )
+
+
+def _check_dicom_dimensions(dataset, file_path):
+    try:
+        width, height = int(dataset.Columns), int(dataset.Rows)
+    except (AttributeError, TypeError, ValueError) as exc:
+        raise InvalidMetadataError(file_path, "Отсутствуют корректные Rows и Columns", exc) from exc
+    if width <= 0 or height <= 0:
+        raise InvalidMetadataError(file_path, f"Некорректный размер: {width}×{height}")
+    if width * height > MAX_IMAGE_PIXELS:
+        raise MemoryLimitError(file_path, f"Размер {width}×{height} превышает предел {MAX_IMAGE_PIXELS} пикселей")
 
 
 def load_dicom_file(file_path, frame_index=0):
@@ -214,6 +229,7 @@ def load_dicom_file(file_path, frame_index=0):
         frame_index + 1,
         number_of_frames,
     )
+    _check_dicom_dimensions(dataset, file_path)
     pixel_array = _decode_dicom_frame(file_path, dataset, frame_index)
     pixel_array = np.asarray(pixel_array)
     _validate_pixel_array(pixel_array, file_path)
@@ -244,6 +260,8 @@ def load_dicom_file(file_path, frame_index=0):
     view_data.wc = _safe_float(wc_value, None, file_path, "WindowCenter")
     parsed_ww = _safe_float(ww_value, None, file_path, "WindowWidth")
     view_data.ww = parsed_ww if parsed_ww is not None and parsed_ww >= 1.0 else None
+
+    view_data.original_window = (view_data.wc, view_data.ww)
 
     spacing = dataset.get("PixelSpacing", dataset.get("ImagerPixelSpacing"))
     view_data.pixel_spacing = _safe_float(spacing, 1.0, file_path, "PixelSpacing")
@@ -285,31 +303,40 @@ def load_dicom_file(file_path, frame_index=0):
         str(dataset.get("StationName", "N/A")), specific_character_set
     )
 
-    del dataset
-    gc.collect()
     return view_data
 
 
-def load_image_file(file_path):
+def load_image_file(file_path, frame_index=0):
     if not PIL_AVAILABLE:
         raise UnsupportedFormatError(file_path, "Для обычных изображений требуется Pillow")
+    from PIL import Image, ImageOps
+
     try:
-        from PIL import Image as PILImage
+        with Image.open(file_path) as source:
+            frame_count = getattr(source, "n_frames", 1)
+            if not 0 <= frame_index < frame_count:
+                raise InvalidMetadataError(file_path, f"Кадр {frame_index + 1} отсутствует")
+            source.seek(frame_index)
+            if source.width * source.height > MAX_IMAGE_PIXELS:
+                raise MemoryLimitError(file_path, f"Размер {source.width}×{source.height} превышает предел")
+            image = ImageOps.exif_transpose(source)
+            if image.mode not in {"L", "RGB", "RGBA", "I", "F", "I;16", "I;16L", "I;16B", "I;16N"}:
+                image = image.convert("RGBA" if "A" in image.getbands() or "transparency" in image.info else "RGB")
+            image_array = np.array(image)
+    except (FileNotFoundError, PermissionError) as exc:
+        raise FileAccessError(file_path, str(exc), exc) from exc
+    except Image.DecompressionBombError as exc:
+        raise MemoryLimitError(file_path, str(exc), exc) from exc
+    except (OSError, EOFError, ValueError, SyntaxError) as exc:
+        raise CorruptFileError(file_path, str(exc), exc) from exc
 
-        with PILImage.open(file_path) as image:
-            # The Pillow object is closed at the end of this block, therefore the
-            # NumPy buffer must own its memory.
-            image_array = np.array(image.convert("L"), copy=True)
-    except (FileNotFoundError, PermissionError, OSError) as exc:
-        raise FileAccessError(file_path, f"{type(exc).__name__}: {exc}", exc) from exc
-    except Exception as exc:
-        raise CorruptFileError(file_path, f"{type(exc).__name__}: {exc}", exc) from exc
-
+    _validate_pixel_array(image_array, file_path)
     view_data = ViewData()
     view_data.file_path = file_path
     view_data.original_array = image_array
     view_data.file_type = "image"
-    view_data.photometric_interpretation = "MONOCHROME2"
+    view_data.number_of_frames = frame_count
+    view_data.current_frame_index = frame_index
     view_data.patient_name = os.path.basename(file_path)
     view_data.patient_id = "IMAGE"
     view_data.study_description = f"Изображение {os.path.splitext(file_path)[1].upper()}"
@@ -343,7 +370,7 @@ def load_json_file(file_path):
         image_array = np.asarray(image_data)
     except Exception as exc:
         raise CorruptFileError(file_path, f"Некорректный массив JSON: {exc}", exc) from exc
-    if image_array.ndim < 2 or image_array.size == 0:
+    if image_array.dtype.kind not in "biuf" or image_array.ndim < 2 or image_array.size == 0:
         raise UnsupportedFormatError(file_path, "JSON не содержит двумерного изображения")
     if image_array.ndim > 2:
         image_array = image_array[0]
@@ -364,16 +391,16 @@ def load_generic_file(file_path, frame_index=0):
         raise FileAccessError(file_path, "Файл не найден")
     extension = os.path.splitext(file_path)[1].lower()
     try:
-        if extension in DICOM_EXTS:
+        if extension in DICOM_EXTS or extension == "" and is_dicom(file_path):
             return load_dicom_file(file_path, frame_index=frame_index)
         if extension in IMAGE_EXTS:
-            return load_image_file(file_path)
+            return load_image_file(file_path, frame_index=frame_index)
         if extension in JSON_EXTS:
             return load_json_file(file_path)
         raise UnsupportedFormatError(file_path, f"Расширение {extension or 'отсутствует'}")
     except ViewerError:
         raise
-    except BaseException as exc:
+    except Exception as exc:
         raise wrap_unexpected_error(exc, file_path) from exc
 
 
@@ -386,16 +413,22 @@ def apply_adjustments_pipeline(view_data, brightness=0, contrast=1.0, negative=F
         return
 
     try:
-        reusable_base = view_data.base_8bit_array
-        view_data.base_8bit_array = apply_rescale_window(
-            view_data.original_array,
-            view_data.rescale_slope,
-            view_data.rescale_intercept,
-            view_data.wc,
-            view_data.ww,
-            view_data.photometric_interpretation,
-            out=reusable_base,
-        )
+        original = view_data.original_array
+        if original.dtype == np.uint8 and view_data.file_type == "image" and view_data.wc is None:
+            view_data.base_8bit_array = original
+        else:
+            reusable_base = view_data.base_8bit_array
+            if reusable_base is original:
+                reusable_base = None
+            view_data.base_8bit_array = apply_rescale_window(
+                original,
+                view_data.rescale_slope,
+                view_data.rescale_intercept,
+                view_data.wc,
+                view_data.ww,
+                view_data.photometric_interpretation,
+                out=reusable_base,
+            )
         view_data.rescaled_array = None
 
         reusable_adjusted = view_data.adjusted_array
@@ -419,8 +452,6 @@ def apply_adjustments_pipeline(view_data, brightness=0, contrast=1.0, negative=F
             f"{type(exc).__name__}: {exc}",
             exc,
         ) from exc
-    finally:
-        gc.collect()
 
 
 def update_brightness_contrast_only(view_data, brightness=0, contrast=1.0, negative=False):
@@ -471,17 +502,19 @@ def create_window_level_preview(
     return preview_image
 
 
-def load_thumbnail_qimage(file_path, max_size=160):
+def load_thumbnail_qimage(file_path, max_size=160, *, with_frame_count=False):
     """Decode one frame, immediately downsample it and release the full buffer."""
+    frame_count = 1
     extension = os.path.splitext(file_path)[1].lower()
-    if extension in DICOM_EXTS:
+    if extension in DICOM_EXTS or extension == "" and is_dicom(file_path):
         dataset = _read_dicom_metadata(file_path)
         if not _has_pixel_data(dataset):
             raise InvalidMetadataError(file_path, "Нет пиксельных данных для превью")
+        _check_dicom_dimensions(dataset, file_path)
+        frame_count = max(1, int(getattr(dataset, "NumberOfFrames", 1) or 1))
         full_array = _decode_dicom_frame(file_path, dataset, 0)
         preview_array = downsample_array(np.asarray(full_array), max_size=max_size)
         del full_array
-        gc.collect()
         if preview_array is None:
             return None
         wc = _safe_float(_first_value(dataset.get("WindowCenter")), None, file_path, "WindowCenter")
@@ -494,11 +527,14 @@ def load_thumbnail_qimage(file_path, max_size=160):
     elif extension in IMAGE_EXTS:
         if not PIL_AVAILABLE:
             return None
-        from PIL import Image as PILImage
+        from PIL import Image, ImageOps
 
-        with PILImage.open(file_path) as image:
-            image.thumbnail((max_size, max_size))
-            display = np.asarray(image.convert("RGB"))
+        with Image.open(file_path) as source:
+            frame_count = max(1, int(getattr(source, "n_frames", 1)))
+            if source.width * source.height > MAX_IMAGE_PIXELS:
+                raise MemoryLimitError(file_path, "Снимок слишком большой для миниатюры")
+            source.thumbnail((max_size, max_size))
+            display = np.asarray(ImageOps.exif_transpose(source).convert("RGB"))
     elif extension in JSON_EXTS:
         view_data = load_json_file(file_path)
         preview_array = downsample_array(view_data.original_array, max_size=max_size)
@@ -509,5 +545,4 @@ def load_thumbnail_qimage(file_path, max_size=160):
 
     qimage = convert_numpy_to_qimage(np.ascontiguousarray(display))
     del display
-    gc.collect()
-    return qimage
+    return (qimage, frame_count) if with_frame_count else qimage

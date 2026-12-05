@@ -4,7 +4,7 @@ from PyQt6 import QtGui
 
 
 DICOM_EXTS = {'.dcm', '.dicom', '.ima', '.img'}
-IMAGE_EXTS = {'.png', '.jpg', '.jpeg', '.bmp', '.tif', '.tiff'}
+IMAGE_EXTS = {'.png', '.jpg', '.jpeg', '.bmp', '.tif', '.tiff', '.webp', '.avif', '.gif', '.jp2', '.j2k', '.pgm', '.ppm', '.pnm'}
 JSON_EXTS = {'.json'}
 SUPPORTED_EXTS = DICOM_EXTS | IMAGE_EXTS | JSON_EXTS
 PRIORITY_EXTS = DICOM_EXTS

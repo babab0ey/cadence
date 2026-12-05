@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Optional
 
 
-LOGGER_NAME = "claude_dicom_viewer"
+LOGGER_NAME = "cadence"
 MAX_LOG_BYTES = 2 * 1024 * 1024
 BACKUP_COUNT = 5
 
@@ -26,8 +26,8 @@ def _application_root() -> Path:
 def _fallback_log_dir() -> Path:
     local_app_data = os.environ.get("LOCALAPPDATA")
     if local_app_data:
-        return Path(local_app_data) / "ClaudeDICOMViewer" / "logs"
-    return Path.home() / ".claude_dicom_viewer" / "logs"
+        return Path(local_app_data) / "Cadence" / "logs"
+    return Path.home() / ".cadence" / "logs"
 
 
 def _prepare_log_dir() -> Path:

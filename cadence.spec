@@ -1,46 +1,40 @@
 # -*- mode: python ; coding: utf-8 -*-
 
-from PyInstaller.utils.hooks import collect_data_files
+import os
+from PyInstaller.utils.hooks import copy_metadata
 
 
-qfluent_datas = collect_data_files("qfluentwidgets")
+decoder_metadata = []
+for package in ("pylibjpeg", "pylibjpeg-libjpeg", "pylibjpeg-openjpeg", "pyjpegls"):
+    decoder_metadata += copy_metadata(package)
 
 a = Analysis(
     ["main.py"],
-    pathex=[],
     binaries=[],
-    datas=qfluent_datas + [("resources", "resources")],
-    hiddenimports=[],
-    hookspath=[],
-    hooksconfig={},
-    runtime_hooks=[],
-    # Optional stacks discovered through pydicom/Fluent hooks are not used by
-    # Cadence and would add tens of megabytes plus a long one-file startup.
-    excludes=["cv2", "matplotlib", "pandas", "pyarrow", "pygame", "scipy", "tkinter"],
+    datas=decoder_metadata + [
+        ("resources/cadence.png", "resources"),
+        ("resources/cadence.ico", "resources"),
+        ("resources/fonts", "resources/fonts"),
+        ("resources/lucide", "resources/lucide"),
+        ("LICENSE", "."),
+    ],
+    hiddenimports=["libjpeg", "openjpeg", "jpeg_ls"],
+    excludes=["cv2", "matplotlib", "pandas", "pyarrow", "pygame", "scipy", "tkinter", "pydicom.data.test_files"],
     noarchive=False,
     optimize=0,
 )
 pyz = PYZ(a.pure)
 
-exe = EXE(
-    pyz,
-    a.scripts,
-    a.binaries,
-    a.datas,
-    [],
+settings = dict(
     name="Cadence",
     debug=False,
-    bootloader_ignore_signals=False,
-    strip=False,
-    upx=True,
-    upx_exclude=[],
-    runtime_tmpdir=None,
+    upx=False,
     console=False,
-    disable_windowed_traceback=False,
-    argv_emulation=False,
-    target_arch=None,
-    codesign_identity=None,
-    entitlements_file=None,
-    icon=["resources/cadence.ico"],
+    icon="resources/cadence.ico",
     version="resources/version_info.txt",
 )
+if os.environ.get("CADENCE_PORTABLE_DIR") == "1":
+    exe = EXE(pyz, a.scripts, [], exclude_binaries=True, **settings)
+    coll = COLLECT(exe, a.binaries, a.datas, name="Cadence", upx=False)
+else:
+    exe = EXE(pyz, a.scripts, a.binaries, a.datas, [], **settings)

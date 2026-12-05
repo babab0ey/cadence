@@ -12,91 +12,31 @@ from resources.design_tokens import GEOMETRY, theme_tokens
 from resources.icons import make_icon, make_pixmap
 
 
-class SkeletonOverlay(QtWidgets.QWidget):
-    """Theme-aware shimmer shown while a full-resolution image is decoded."""
+class LoadingOverlay(QtWidgets.QWidget):
+    """Static progress message while a decoder is running."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setObjectName("skeletonOverlay")
+        self.setObjectName("viewportStateOverlay")
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-        self._progress = 0.0
-        self._dark = False
-        self._text = "Открываю снимок…"
-        self._shimmer = QtCore.QPropertyAnimation(self, b"shimmerProgress", self)
-        self._shimmer.setStartValue(0.0)
-        self._shimmer.setEndValue(1.0)
-        self._shimmer.setDuration(1500)
-        self._shimmer.setLoopCount(-1)
-        self._shimmer.setEasingCurve(QtCore.QEasingCurve.Type.InOutSine)
-        self._opacity = QtWidgets.QGraphicsOpacityEffect(self)
-        self._opacity.setOpacity(1.0)
-        self.setGraphicsEffect(self._opacity)
-        self._fade = QtCore.QPropertyAnimation(self._opacity, b"opacity", self)
-        self._fade.setDuration(GEOMETRY["transition_fast"])
-        self._fade.setEasingCurve(QtCore.QEasingCurve.Type.OutCubic)
-        self._fade.finished.connect(self._finish_fade)
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        layout = QtWidgets.QVBoxLayout(self)
+        self.label = QtWidgets.QLabel()
+        self.label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.label.setProperty("role", "secondary")
+        layout.addWidget(self.label)
         self.hide()
 
-    @QtCore.pyqtProperty(float)
-    def shimmerProgress(self):
-        return self._progress
-
-    @shimmerProgress.setter
-    def shimmerProgress(self, value):
-        self._progress = float(value)
-        self.update()
-
     def set_theme(self, dark):
-        self._dark = bool(dark)
         self.update()
 
-    def start(self, text="Открываю снимок…"):
-        self._text = text
-        self._fade.stop()
-        self._opacity.setOpacity(1.0)
+    def start(self, text="Загрузка снимка…"):
+        self.label.setText(text)
         self.show()
         self.raise_()
-        if self._shimmer.state() != QtCore.QAbstractAnimation.State.Running:
-            self._shimmer.start()
 
     def stop(self):
-        if not self.isVisible():
-            return
-        self._fade.stop()
-        self._fade.setStartValue(self._opacity.opacity())
-        self._fade.setEndValue(0.0)
-        self._fade.start()
-
-    def _finish_fade(self):
-        if self._opacity.opacity() <= 0.01:
-            self.hide()
-            self._shimmer.stop()
-
-    def paintEvent(self, _event):
-        tokens = theme_tokens(self._dark)
-        painter = QtGui.QPainter(self)
-        painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing, True)
-        painter.fillRect(self.rect(), QtGui.QColor(tokens["viewer_bg"]))
-        margin_x = max(24, int(self.width() * 0.08))
-        margin_y = max(24, int(self.height() * 0.08))
-        card = self.rect().adjusted(margin_x, margin_y, -margin_x, -margin_y)
-        base = QtGui.QColor(tokens["skeleton"])
-        highlight = QtGui.QColor(tokens["skeleton_highlight"])
-        band = max(100, int(card.width() * 0.22))
-        center = card.left() - band + int((card.width() + band * 2) * self._progress)
-        gradient = QtGui.QLinearGradient(center - band, 0, center + band, 0)
-        gradient.setColorAt(0.0, base)
-        gradient.setColorAt(0.5, highlight)
-        gradient.setColorAt(1.0, base)
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(gradient)
-        painter.drawRoundedRect(QtCore.QRectF(card), GEOMETRY["radius_lg"], GEOMETRY["radius_lg"])
-        font = painter.font()
-        font.setPixelSize(GEOMETRY["font_base"])
-        font.setWeight(QtGui.QFont.Weight.Medium)
-        painter.setFont(font)
-        painter.setPen(QtGui.QColor("#F5F3EF"))
-        painter.drawText(card.adjusted(0, 0, 0, -20), Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignBottom, self._text)
+        self.hide()
 
 
 class ViewportStateOverlay(QtWidgets.QWidget):
@@ -109,8 +49,10 @@ class ViewportStateOverlay(QtWidgets.QWidget):
         self.setObjectName("viewportStateOverlay")
         self._dark = False
         self._details = ""
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         layout = QtWidgets.QVBoxLayout(self)
-        layout.setContentsMargins(28, 28, 28, 28)
+        layout.setContentsMargins(12, 12, 12, 12)
+        layout.setSpacing(8)
         layout.addStretch()
         self.icon = QtWidgets.QLabel()
         self.icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -124,8 +66,7 @@ class ViewportStateOverlay(QtWidgets.QWidget):
         self.message.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.message.setWordWrap(True)
         self.message.setProperty("role", "secondary")
-        self.message.setMaximumWidth(460)
-        layout.addWidget(self.message, alignment=Qt.AlignmentFlag.AlignHCenter)
+        layout.addWidget(self.message)
         button_row = QtWidgets.QHBoxLayout()
         button_row.addStretch()
         self.open_button = QtWidgets.QPushButton("Открыть папку")
@@ -148,26 +89,22 @@ class ViewportStateOverlay(QtWidgets.QWidget):
         self.details_button.clicked.connect(lambda: self.detailsRequested.emit(self._details))
         button_row.addWidget(self.details_button)
         button_row.addStretch()
+        self.button_row = button_row
         layout.addLayout(button_row)
         layout.addStretch()
-        self._effect = QtWidgets.QGraphicsOpacityEffect(self)
-        self._effect.setOpacity(1.0)
-        self.setGraphicsEffect(self._effect)
-        self._fade = QtCore.QPropertyAnimation(self._effect, b"opacity", self)
-        self._fade.setDuration(GEOMETRY["transition_base"])
-        self._fade.setEasingCurve(QtCore.QEasingCurve.Type.OutCubic)
 
     def set_theme(self, dark):
         self._dark = bool(dark)
-        if self.details_button.isVisible():
+        self.open_button.setIcon(make_icon("folder-open", theme_tokens(dark)["text_on_accent"], 18))
+        if self._details:
             self._set_error_icon()
         else:
             self._set_empty_icon()
 
     def show_empty(self):
         self._details = ""
-        self.title.setText("Откройте папку с исследованием")
-        self.message.setText("Снимки появятся здесь и в панели слева")
+        self.title.setText("Откройте исследование")
+        self.message.setText("Перетащите сюда папку или снимок")
         self.open_button.show()
         self.open_file_button.show()
         self.details_button.hide()
@@ -181,19 +118,30 @@ class ViewportStateOverlay(QtWidgets.QWidget):
         self.open_button.hide()
         self.open_file_button.hide()
         self.details_button.show()
+        self.message.show()
+        self.icon.setVisible(self.height() >= 160)
         self._set_error_icon()
         self._appear()
 
     def _appear(self):
         self.show()
         self.raise_()
-        self._fade.stop()
-        self._fade.setStartValue(0.0)
-        self._fade.setEndValue(1.0)
-        self._fade.start()
+        self._fit_empty_actions()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._fit_empty_actions()
+
+    def _fit_empty_actions(self):
+        if not self._details:
+            room_for_buttons = self.width() >= 360 and self.height() >= 192
+            self.open_button.setVisible(room_for_buttons)
+            self.open_file_button.setVisible(room_for_buttons)
+            self.icon.setVisible(self.height() >= 150)
+            self.message.setVisible(self.height() >= 115)
 
     def _set_empty_icon(self):
-        self.icon.setPixmap(make_pixmap("folder-open", theme_tokens(self._dark)["text_disabled"], 64))
+        self.icon.setPixmap(make_pixmap("scan", "#B99280", 42))
 
     def _set_error_icon(self):
         self.icon.setPixmap(make_pixmap("circle-alert", "#E05C5C", 48))
@@ -218,6 +166,10 @@ class InteractiveGraphicsView(QtWidgets.QGraphicsView):
         super().__init__(scene, parent)
         self.tool_mode = ToolManager.TOOL_NONE
         self.setMouseTracking(True)
+        self._fit_timer = QtCore.QTimer(self)
+        self._fit_timer.setSingleShot(True)
+        self._fit_timer.timeout.connect(self._fit_after_resize)
+        self.auto_fit = True
         self.setTransformationAnchor(QtWidgets.QGraphicsView.ViewportAnchor.AnchorUnderMouse)
         self.setResizeAnchor(QtWidgets.QGraphicsView.ViewportAnchor.AnchorUnderMouse)
         self.setDragMode(QtWidgets.QGraphicsView.DragMode.NoDrag)
@@ -246,7 +198,6 @@ class InteractiveGraphicsView(QtWidgets.QGraphicsView):
         self._is_window_leveling = False
         self._wl_start_pos = QtCore.QPoint()
         self._wl_hint_shown = False
-        self._drag_start_pos = QtCore.QPoint()
         self._zoom_factor = 1.0
         self._min_zoom = 0.1
         self._max_zoom = 10.0
@@ -256,7 +207,13 @@ class InteractiveGraphicsView(QtWidgets.QGraphicsView):
         self.is_low_quality = False
         self.wheel_zoom_enabled = True
 
-        self._loading_overlay = SkeletonOverlay(self.viewport())
+        self.image_tag = QtWidgets.QLabel(self.viewport())
+        self.image_tag.setObjectName("viewportTag")
+        self.image_tag.setTextFormat(Qt.TextFormat.PlainText)
+        self.image_tag.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.image_tag.hide()
+        self._image_label = ""
+        self._loading_overlay = LoadingOverlay(self.viewport())
         self._state_overlay = ViewportStateOverlay(self.viewport())
         self._state_overlay.openFolderRequested.connect(self.openFolderRequested)
         self._state_overlay.openFileRequested.connect(lambda: self.loadImageRequested.emit(self))
@@ -415,6 +372,7 @@ class InteractiveGraphicsView(QtWidgets.QGraphicsView):
             self._loading_overlay.start(text)
         else:
             self._loading_overlay.stop()
+            self._position_image_label()
 
     def apply_theme(self, dark):
         self._loading_overlay.set_theme(dark)
@@ -423,6 +381,7 @@ class InteractiveGraphicsView(QtWidgets.QGraphicsView):
     def set_error_state(self, message, details=""):
         self._loading_overlay.stop()
         self._state_overlay.setGeometry(self.viewport().rect())
+        self.image_tag.hide()
         self._state_overlay.show_error(message, details)
 
     def resizeEvent(self, event):
@@ -430,6 +389,41 @@ class InteractiveGraphicsView(QtWidgets.QGraphicsView):
         self._loading_overlay.setGeometry(self.viewport().rect())
         self._state_overlay.setGeometry(self.viewport().rect())
         self._position_frame_controls()
+        self._position_image_label()
+        if self.auto_fit and self.pixmap_item_ref is not None and not self._fit_timer.isActive():
+            self._fit_timer.start(0)
+
+    def scale(self, sx, sy):
+        self.auto_fit = False
+        super().scale(sx, sy)
+
+    def _fit_after_resize(self):
+        if self.auto_fit:
+            self.fit_image()
+
+    def fit_image(self):
+        item = self.pixmap_item_ref
+        if item is not None and item.scene() is self.scene():
+            self.auto_fit = True
+            self.fitInView(item.sceneBoundingRect(), Qt.AspectRatioMode.KeepAspectRatio)
+
+    def set_image_label(self, label):
+        self._image_label = label
+        self.image_tag.setToolTip(label)
+        self._position_image_label()
+
+    def _position_image_label(self):
+        if not self._image_label or self._state_overlay.isVisible():
+            self.image_tag.hide()
+            return
+        max_width = max(52, min(224, self.viewport().width() - 24))
+        self.image_tag.setText(
+            self.image_tag.fontMetrics().elidedText(self._image_label, Qt.TextElideMode.ElideMiddle, max_width - 20)
+        )
+        self.image_tag.adjustSize()
+        self.image_tag.move(8, 8)
+        self.image_tag.show()
+        self.image_tag.raise_()
 
     def _position_frame_controls(self):
         if not self._frame_controls.isVisible():
@@ -475,7 +469,7 @@ class InteractiveGraphicsView(QtWidgets.QGraphicsView):
     def _emit_pending_frame_request(self):
         self._frame_request_timer.stop()
         target = self._frame_slider.value()
-        if self._frame_count > 1 and target != self._current_frame_index:
+        if self._frame_count > 1:
             self.frameChangeRequested.emit(self, target)
 
     def _step_frame(self, direction):
@@ -491,10 +485,16 @@ class InteractiveGraphicsView(QtWidgets.QGraphicsView):
     def dragEnterEvent(self, event):
         mime_data = event.mimeData()
         if mime_data.hasText() and mime_data.text().startswith('view_swap_'):
-            source_index = int(mime_data.text().split('_')[-1])
-            target_index = int(self.objectName().split('_')[-1])
-            if source_index != target_index:
+            try:
+                source_index = int(mime_data.text().split('_')[-1])
+                target_index = int(self.objectName().split('_')[-1])
+            except ValueError:
+                event.ignore()
+                return
+            if 0 <= source_index < 4 and source_index != target_index:
                 event.acceptProposedAction()
+            else:
+                event.ignore()
         elif mime_data.hasText() and mime_data.text().startswith('sidebar_file_'):
             event.acceptProposedAction()
         elif mime_data.hasText() and mime_data.text().startswith('main_view_file_'):
@@ -646,9 +646,6 @@ class InteractiveGraphicsView(QtWidgets.QGraphicsView):
             event.accept()
             return
 
-        if event.button() == Qt.MouseButton.LeftButton and self.pixmap_item_ref:
-            self._drag_start_pos = mouse_pos
-
         if event.button() == Qt.MouseButton.LeftButton:
             if not self.pixmap_item_ref and self.tool_mode == ToolManager.TOOL_NONE:
                 self.loadImageRequested.emit(self)
@@ -708,25 +705,6 @@ class InteractiveGraphicsView(QtWidgets.QGraphicsView):
             v_bar.setValue(v_bar.value() - delta.y())
             self._pan_start_pos = mouse_pos
             event.accept()
-            return
-
-        if (event.buttons() & Qt.MouseButton.LeftButton) and self.pixmap_item_ref and self.tool_mode == ToolManager.TOOL_NONE:
-            if (mouse_pos - self._drag_start_pos).manhattanLength() < QtWidgets.QApplication.startDragDistance():
-                return
-            drag = QtGui.QDrag(self)
-            mime_data = QtCore.QMimeData()
-            payload = self._main_view_drag_payload()
-            if not payload:
-                return
-            mime_data.setText(payload)
-            drag.setMimeData(mime_data)
-            if self.pixmap_item_ref:
-                pixmap = self.pixmap_item_ref.pixmap().scaled(100, 100, Qt.AspectRatioMode.KeepAspectRatio,
-                                                                Qt.TransformationMode.SmoothTransformation)
-                hotSpot = QtCore.QPoint(pixmap.width() // 2, pixmap.height() // 2)
-                drag.setPixmap(pixmap)
-                drag.setHotSpot(hotSpot)
-            drag.exec(Qt.DropAction.MoveAction)
             return
 
         if self.tool_mode != ToolManager.TOOL_NONE and event.buttons() == Qt.MouseButton.LeftButton:
@@ -895,6 +873,8 @@ class InteractiveGraphicsView(QtWidgets.QGraphicsView):
             self._state_overlay.hide()
 
     def clear_image_data(self):
+        self.auto_fit = True
+        self.set_image_label("")
         if self.pixmap_item_ref and self.pixmap_item_ref.scene() == self.scene():
             try:
                 self.scene().removeItem(self.pixmap_item_ref)

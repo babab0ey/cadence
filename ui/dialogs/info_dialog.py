@@ -7,7 +7,7 @@ from PyQt6.QtCore import Qt
 
 from resources.design_tokens import GEOMETRY, theme_tokens
 from resources.icons import make_icon
-from ui.dialogs.base_dialog import ClaudeDialog
+from ui.dialogs.base_dialog import ViewerDialog
 
 
 class PatientField(QtWidgets.QFrame):
@@ -28,6 +28,7 @@ class PatientField(QtWidgets.QFrame):
         label_widget.setProperty("role", "caption")
         column.addWidget(label_widget)
         self.value_label = QtWidgets.QLabel(self.value_text)
+        self.value_label.setTextFormat(Qt.TextFormat.PlainText)
         self.value_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.value_label.setWordWrap(True)
         column.addWidget(self.value_label)
@@ -39,17 +40,8 @@ class PatientField(QtWidgets.QFrame):
         self.copy_button.setIcon(make_icon("copy", theme_tokens(dark)["text_secondary"], 18))
         self.copy_button.setIconSize(QtCore.QSize(18, 18))
         self.copy_button.clicked.connect(self.copy_value)
-        self.copy_button.hide()
+        self.copy_button.setAccessibleName(f"Копировать поле {self.label_text}")
         layout.addWidget(self.copy_button)
-
-    def enterEvent(self, event):
-        self.copy_button.show()
-        super().enterEvent(event)
-
-    def leaveEvent(self, event):
-        if not self.copy_button.hasFocus():
-            self.copy_button.hide()
-        super().leaveEvent(event)
 
     def copy_value(self):
         QtWidgets.QApplication.clipboard().setText(self.value_text)
@@ -61,7 +53,7 @@ class PatientField(QtWidgets.QFrame):
         self.copy_button.setIcon(make_icon("copy", theme_tokens(self.dark)["text_secondary"], 18))
 
 
-class DicomInfoDialog(ClaudeDialog):
+class DicomInfoDialog(ViewerDialog):
     def __init__(self, view_index, vd, current_zoom, brightness, contrast, negative_mode, is_dark_theme, parent=None):
         filename = os.path.basename(vd.file_path or "Файл не выбран")
         super().__init__(
@@ -70,7 +62,8 @@ class DicomInfoDialog(ClaudeDialog):
             is_dark_theme,
             parent,
         )
-        self.setMinimumSize(760, 650)
+        self.setMinimumSize(612, 420)
+        self.resize(688, 566)
         self._sections = self._build_sections(vd, current_zoom, brightness, contrast, negative_mode)
         self._plain_text = self._make_plain_text()
         self._report_text = self._make_report_text()
@@ -84,12 +77,15 @@ class DicomInfoDialog(ClaudeDialog):
         body_layout = QtWidgets.QVBoxLayout(body)
         body_layout.setContentsMargins(0, 0, 0, 0)
         body_layout.setSpacing(12)
-        body_layout.addWidget(self._report_copy_card())
         for section_name, fields in self._sections:
             body_layout.addWidget(self._section_card(section_name, fields, is_dark_theme))
         body_layout.addStretch()
         scroll.setWidget(body)
-        self.content_layout.addWidget(scroll)
+        tabs = QtWidgets.QTabWidget()
+        tabs.setDocumentMode(True)
+        tabs.addTab(self._report_copy_card(), "Для отчёта")
+        tabs.addTab(scroll, "Все сведения")
+        self.content_layout.addWidget(tabs)
 
         close_button = self.add_footer_button("Закрыть", self.accept, "secondary")
         close_button.setToolTip("Закрыть окно информации")
@@ -98,7 +94,8 @@ class DicomInfoDialog(ClaudeDialog):
         )
         self.copy_report_button.setToolTip("Копировать данные от пациента до учреждения")
         self.copy_all_button = self.add_footer_button("Копировать всё", self.copy_all, "primary", "copy")
-        self.copy_all_button.setDefault(True)
+        self.copy_report_button.setDefault(True)
+        self.report_text_edit.setFocus()
 
     @staticmethod
     def _build_sections(vd, zoom, brightness, contrast, negative):
@@ -147,20 +144,10 @@ class DicomInfoDialog(ClaudeDialog):
         return card
 
     def _report_copy_card(self):
-        card = QtWidgets.QFrame()
-        card.setObjectName("sectionCard")
+        card = QtWidgets.QWidget()
         layout = QtWidgets.QVBoxLayout(card)
-        layout.setContentsMargins(16, 14, 16, 14)
+        layout.setContentsMargins(0, 12, 0, 0)
         layout.setSpacing(8)
-        heading = QtWidgets.QLabel("Данные для отчёта")
-        heading.setProperty("role", "sectionTitle")
-        layout.addWidget(heading)
-        hint = QtWidgets.QLabel(
-            "Можно выделить мышью только нужные строки и нажать Ctrl+C."
-        )
-        hint.setProperty("role", "caption")
-        hint.setWordWrap(True)
-        layout.addWidget(hint)
         self.report_text_edit = QtWidgets.QPlainTextEdit(self._report_text)
         self.report_text_edit.setObjectName("reportCopyArea")
         self.report_text_edit.setReadOnly(True)
@@ -169,15 +156,17 @@ class DicomInfoDialog(ClaudeDialog):
             | Qt.TextInteractionFlag.TextSelectableByKeyboard
         )
         self.report_text_edit.setLineWrapMode(QtWidgets.QPlainTextEdit.LineWrapMode.WidgetWidth)
-        self.report_text_edit.setMinimumHeight(250)
         self.report_text_edit.setAccessibleName("Данные пациента для копирования в отчёт")
-        layout.addWidget(self.report_text_edit)
+        layout.addWidget(self.report_text_edit, 1)
+        hint = QtWidgets.QLabel("Выделите нужные строки и нажмите Ctrl+C")
+        hint.setProperty("role", "caption")
+        layout.addWidget(hint)
         return card
 
     def _make_plain_text(self):
         lines = []
         for section, fields in self._sections:
-            if lines:
+            if lines and section != "Исследование":
                 lines.append("")
             lines.append(section)
             lines.extend(f"{label}: {value}" for label, value in fields)
@@ -186,7 +175,7 @@ class DicomInfoDialog(ClaudeDialog):
     def _make_report_text(self):
         lines = []
         for section, fields in self._sections[:2]:
-            if lines:
+            if lines and section != "Исследование":
                 lines.append("")
             lines.append(section)
             lines.extend(f"{label}: {value}" for label, value in fields)
@@ -195,19 +184,19 @@ class DicomInfoDialog(ClaudeDialog):
     def copy_report(self):
         QtWidgets.QApplication.clipboard().setText(self._report_text)
         self.copy_report_button.setText("Скопировано")
-        self.copy_report_button.setIcon(make_icon("check", theme_tokens(self.dark)["text_primary"], 20))
+        self.copy_report_button.setIcon(make_icon("check", theme_tokens(self.dark)["text_primary"], 18))
         QtCore.QTimer.singleShot(800, self._restore_copy_report)
 
     def _restore_copy_report(self):
         self.copy_report_button.setText("Копировать для отчёта")
-        self.copy_report_button.setIcon(make_icon("copy", theme_tokens(self.dark)["text_primary"], 20))
+        self.copy_report_button.setIcon(make_icon("copy", theme_tokens(self.dark)["text_primary"], 18))
 
     def copy_all(self):
         QtWidgets.QApplication.clipboard().setText(self._plain_text)
         self.copy_all_button.setText("Скопировано")
-        self.copy_all_button.setIcon(make_icon("check", "#FFFFFF", 20))
+        self.copy_all_button.setIcon(make_icon("check", theme_tokens(self.dark)["text_on_accent"], 18))
         QtCore.QTimer.singleShot(800, self._restore_copy_all)
 
     def _restore_copy_all(self):
         self.copy_all_button.setText("Копировать всё")
-        self.copy_all_button.setIcon(make_icon("copy", "#FFFFFF", 20))
+        self.copy_all_button.setIcon(make_icon("copy", theme_tokens(self.dark)["text_on_accent"], 18))

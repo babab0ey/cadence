@@ -1,6 +1,7 @@
 import os
 import re
 from collections import defaultdict
+from pydicom.misc import is_dicom
 from core.utils import DICOM_EXTS, IMAGE_EXTS, JSON_EXTS, SUPPORTED_EXTS
 from models.view_data import ViewData
 
@@ -12,9 +13,7 @@ def create_empty_view_data():
     return ViewData()
 
 
-def get_mammo_sort_key(file_path):
-    filename = os.path.basename(file_path).upper()
-    pattern_priority = [
+_PROJECTIONS = [
         "RCC", "LCC", "RMLO", "LMLO",
         "RXCCL", "LXCCL", "RXCCM", "LXCCM",
         "RML", "LML", "RM", "LM",
@@ -31,30 +30,37 @@ def get_mammo_sort_key(file_path):
         "SKULL", "HEAD", "CRANIUM",
         "FRONT", "BACK", "SIDE", "OBLIQUE"
     ]
-    for i, pattern in enumerate(pattern_priority, 1):
-        if re.search(rf"\b{pattern}\b", filename):
-            return (i, filename)
-        if pattern in filename:
-            return (i, filename)
-    return (len(pattern_priority) + 1, filename)
+_PROJECTION_ORDER = {value: index for index, value in enumerate(_PROJECTIONS)}
+_PROJECTION_PATTERN = re.compile(
+    r"(?<![A-Z])(" + "|".join(sorted(_PROJECTIONS, key=len, reverse=True)) + r")(?![A-Z0-9])"
+)
+_NATURAL_NUMBER = re.compile(r"(\d+)")
+
+
+def get_mammo_sort_key(file_path):
+    stem = os.path.splitext(os.path.basename(file_path))[0].upper()
+    priorities = (_PROJECTION_ORDER[match] for match in _PROJECTION_PATTERN.findall(stem))
+    natural = tuple(int(part) if part.isdigit() else part for part in _NATURAL_NUMBER.split(stem))
+    return min(priorities, default=len(_PROJECTIONS)), natural, os.fspath(file_path)
 
 
 def sort_files_for_mammo(file_paths):
-    is_mammo_study = any(
-        re.search(r'(CC|MLO|XCCL)', os.path.basename(f).upper(), re.IGNORECASE)
-        for f in file_paths
-    )
-    is_xray_study = any(
-        re.search(r'(PA|AP|LAT|CHEST|CXR)', os.path.basename(f).upper(), re.IGNORECASE)
-        for f in file_paths
-    )
-    if is_mammo_study:
-        print("Обнаружены маммографические проекции. Применяется автоматическая сортировка.")
-    elif is_xray_study:
-        print("Обнаружены рентгеновские проекции. Применяется автоматическая сортировка.")
-    else:
-        print("Специальные проекции не найдены. Стандартная сортировка по имени.")
     return sorted(file_paths, key=get_mammo_sort_key)
+
+
+def supported_file_extension(path):
+    if os.path.basename(path).upper() == "DICOMDIR":
+        return None
+    extension = os.path.splitext(path)[1].lower()
+    if extension in SUPPORTED_EXTS:
+        return extension
+    if not extension:
+        try:
+            if is_dicom(path):
+                return ".dcm"
+        except OSError:
+            pass
+    return None
 
 
 def scan_folder_for_files(folder_path):
@@ -62,9 +68,9 @@ def scan_folder_for_files(folder_path):
     try:
         for root, _, files in os.walk(folder_path):
             for filename in files:
-                ext = os.path.splitext(filename)[1].lower()
-                if ext in SUPPORTED_EXTS:
-                    full_path = os.path.join(root, filename)
+                full_path = os.path.join(root, filename)
+                ext = supported_file_extension(full_path)
+                if ext is not None:
                     files_by_ext[ext].append(full_path)
     except Exception as e:
         print(f"Ошибка сканирования папки {folder_path}: {e}")
@@ -72,11 +78,12 @@ def scan_folder_for_files(folder_path):
 
 
 def distribute_files(sorted_files):
-    dicom_files = [f for f in sorted_files if os.path.splitext(f)[1].lower() in DICOM_EXTS]
-    other_files = [f for f in sorted_files if os.path.splitext(f)[1].lower() not in DICOM_EXTS]
-    files_for_main = dicom_files[:MAX_VIEWS]
-    files_for_sidebar = dicom_files[MAX_VIEWS:] + other_files
-    return files_for_main, files_for_sidebar
+    dicom_files, other_files = [], []
+    for path in sorted_files:
+        group = dicom_files if supported_file_extension(path) in DICOM_EXTS else other_files
+        group.append(path)
+    ordered_files = dicom_files + other_files
+    return ordered_files[:MAX_VIEWS], ordered_files[MAX_VIEWS:]
 
 
 def determine_mode(num_files):
@@ -103,3 +110,22 @@ def get_projection_info(vd):
         if match:
             return match.group(0)
     return ""
+
+
+def collect_study_files(paths):
+    """Expand directories and a dropped file's companion study, retaining explicit files."""
+    directories = []
+    explicit = []
+    for path in paths:
+        if os.path.isdir(path):
+            directories.append(path)
+        elif supported_file_extension(path) is not None:
+            explicit.append(path)
+            directories.append(os.path.dirname(path))
+    files = {os.path.normcase(path): path for path in explicit}
+    for directory in dict.fromkeys(directories):
+        for group in scan_folder_for_files(directory).values():
+            for path in group:
+                files.setdefault(os.path.normcase(path), path)
+    first = paths[0]
+    return (first if os.path.isdir(first) else os.path.dirname(first)), list(files.values())

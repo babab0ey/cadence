@@ -32,7 +32,7 @@ class ResponsiveShellTests(unittest.TestCase):
 
     def test_patient_info_is_first_and_primary_actions_never_overflow(self):
         self.assertEqual(PERMANENT_PRIMARY_ORDER[0], "info")
-        for width, height in ((1920, 1080), (1366, 768), (1280, 720), (900, 600)):
+        for width, height in ((1920, 1080), (1366, 768), (1280, 800), (1024, 600), (800, 500)):
             self._resize(width, height)
             buttons = self.window.toolbar._primary_buttons
             self.assertTrue(all(buttons[action_id].isVisible() for action_id in PERMANENT_PRIMARY_ORDER))
@@ -40,23 +40,18 @@ class ResponsiveShellTests(unittest.TestCase):
             self.assertEqual(positions, sorted(positions))
             self.assertEqual(positions[0], 0)
 
-    def test_secondary_actions_move_to_more_and_return(self):
-        self._resize(1366, 768)
-        self.assertTrue(all(not button.isVisible() for _spec, _action, button in self.window.toolbar._secondary_buttons))
-        self.assertTrue(self.window.toolbar.more_button.isVisible())
-
-        self._resize(1920, 1080)
-        self.assertTrue(all(button.isVisible() for _spec, _action, button in self.window.toolbar._secondary_buttons))
-        self.assertFalse(self.window.toolbar.more_button.isVisible())
-
-        self._resize(1280, 720)
-        self.assertTrue(all(not button.isVisible() for _spec, _action, button in self.window.toolbar._secondary_buttons))
-        self._resize(1920, 1080)
-        self.assertTrue(all(button.isVisible() for _spec, _action, button in self.window.toolbar._secondary_buttons))
+    def test_tools_group_on_small_displays_and_expand_on_desktop(self):
+        for width, height, expanded in ((1024, 600, False), (1920, 1080, True), (900, 560, False)):
+            self._resize(width, height)
+            toolbar = self.window.toolbar
+            self.assertTrue(toolbar.more_button.isVisible())
+            self.assertEqual(toolbar.tools_button.isVisible(), not expanded)
+            self.assertTrue(all(button.isVisible() == expanded for button in toolbar._wide_buttons))
+            self.assertFalse(toolbar.findChild(QtWidgets.QToolButton, "qt_toolbar_ext_button").isVisible())
 
     def test_window_minimum_and_sidebar_compact_state(self):
-        self.assertGreaterEqual(self.window.minimumWidth(), 900)
-        self.assertGreaterEqual(self.window.minimumHeight(), 600)
+        self.assertLessEqual(self.window.minimumWidth(), 800)
+        self.assertLessEqual(self.window.minimumHeight(), 500)
         self.window.sidebar.set_collapsed(True, animate=False)
         self.assertEqual(self.window.sidebar.width(), 48)
         self.assertFalse(self.window.sidebar.search_bar.isVisible())
@@ -79,13 +74,12 @@ class ResponsiveShellTests(unittest.TestCase):
             self.assertEqual(restored.sidebar.expanded_width, 332)
             restored.close()
 
-    def test_skeleton_shimmer_fades_after_loading(self):
+    def test_loading_message_disappears_after_loading(self):
         view = self.window.all_views[0]
         view.set_loading(True)
         self.assertTrue(view._loading_overlay.isVisible())
-        self.assertEqual(view._loading_overlay._shimmer.duration(), 1500)
+        self.assertIsNone(view._loading_overlay.graphicsEffect())
         view.set_loading(False)
-        QtTest.QTest.qWait(190)
         self.assertFalse(view._loading_overlay.isVisible())
 
 

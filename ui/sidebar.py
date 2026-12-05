@@ -2,7 +2,9 @@
 
 import os
 import re
+from collections import OrderedDict
 from dataclasses import dataclass
+from pathlib import Path
 
 from PyQt6 import QtCore, QtGui, QtWidgets
 from PyQt6.QtCore import Qt
@@ -40,6 +42,7 @@ class StudyListModel(QtCore.QAbstractListModel):
         self.thumbnail_pool = QtCore.QThreadPool(self)
         self.thumbnail_pool.setMaxThreadCount(2)
         self._tasks = {}
+        self._cached_paths = OrderedDict()
         self._shutting_down = False
 
     def rowCount(self, parent=QtCore.QModelIndex()):
@@ -83,41 +86,58 @@ class StudyListModel(QtCore.QAbstractListModel):
         return mime
 
     def set_files(self, file_paths):
+        paths = list(dict.fromkeys(file_paths))
+        if paths == list(self._row_by_path):
+            return
+        previous = {entry.file_path: entry for entry in self._entries}
         self.beginResetModel()
-        self._entries = [StudyEntry(path) for path in file_paths]
+        self._entries = [previous.get(path) or StudyEntry(path) for path in paths]
         self._row_by_path = {entry.file_path: row for row, entry in enumerate(self._entries)}
-        self._tasks.clear()
+        self._cached_paths = OrderedDict.fromkeys(path for path in self._cached_paths if path in self._row_by_path)
         self.endResetModel()
 
     def ensure_preview(self, row):
-        if self._shutting_down:
-            return
-        if not (0 <= row < len(self._entries)):
+        if self._shutting_down or not 0 <= row < len(self._entries):
             return
         entry = self._entries[row]
-        if entry.status != "idle":
+        if entry.preview is not None:
+            self._cached_paths.move_to_end(entry.file_path)
+        if entry.status != "idle" or entry.file_path in self._tasks:
             return
-        entry.status = "loading"
-        index = self.index(row, 0)
-        self.dataChanged.emit(index, index, [StudyRoles.StatusRole])
-        task = SidebarPreviewTask(entry.file_path, max_size=168)
+        task = SidebarPreviewTask(entry.file_path, max_size=144)
         task.signals.succeeded.connect(self._preview_ready)
         task.signals.failed.connect(self._preview_failed)
-        self._tasks[entry.file_path] = task
-        self.thumbnail_pool.start(task)
+        # Repaints on task completion request the next visible rows. Scrolling
+        # never queues a long run of off-screen full-resolution decodes.
+        if self.thumbnail_pool.tryStart(task):
+            self._tasks[entry.file_path] = task
+            entry.status = "loading"
+        else:
+            task.signals.deleteLater()
 
     @QtCore.pyqtSlot(str, object, int)
     def _preview_ready(self, file_path, image, frame_count):
+        self._tasks.pop(file_path, None)
         if self._shutting_down:
             return
+        self.set_preview(file_path, image, frame_count)
+        self.parent().list_view.viewport().update()
+
+    def set_preview(self, file_path, image, frame_count):
         row = self._row_by_path.get(file_path)
-        self._tasks.pop(file_path, None)
-        if row is None or row >= len(self._entries):
+        if row is None:
             return
         entry = self._entries[row]
         entry.preview = image
         entry.frame_count = max(1, int(frame_count or 1))
         entry.status = "ok"
+        self._cached_paths[file_path] = None
+        self._cached_paths.move_to_end(file_path)
+        if len(self._cached_paths) > 160:
+            evicted_path, _ = self._cached_paths.popitem(last=False)
+            evicted = self._entries[self._row_by_path[evicted_path]]
+            evicted.preview = None
+            evicted.status = "idle"
         index = self.index(row, 0)
         self.dataChanged.emit(index, index)
 
@@ -127,9 +147,12 @@ class StudyListModel(QtCore.QAbstractListModel):
             return
         row = self._row_by_path.get(file_path)
         self._tasks.pop(file_path, None)
+        self.parent().list_view.viewport().update()
         if row is None or row >= len(self._entries):
             return
         entry = self._entries[row]
+        if entry.preview is not None:
+            return
         entry.status = "error"
         entry.error = error
         index = self.index(row, 0)
@@ -169,91 +192,80 @@ class StudyItemDelegate(QtWidgets.QStyledItemDelegate):
         super().__init__(parent)
         self.collapsed = False
         self.dark = False
+        self.font_size = 15
 
     def sizeHint(self, option, index):
-        if self.collapsed:
-            return QtCore.QSize(GEOMETRY["sidebar_collapsed"], 52)
-        return QtCore.QSize(max(180, option.rect.width()), 218)
+        return QtCore.QSize(40 if self.collapsed else 156, 48 if self.collapsed else 64)
 
     def paint(self, painter, option, index):
-        source_model = index.model()
-        source_index = index
-        if isinstance(source_model, QtCore.QSortFilterProxyModel):
-            source_index = source_model.mapToSource(index)
-            source_model = source_model.sourceModel()
-        if hasattr(source_model, "ensure_preview"):
-            QtCore.QTimer.singleShot(0, lambda row=source_index.row(), model=source_model: model.ensure_preview(row))
+        proxy = index.model()
+        source_index = proxy.mapToSource(index)
+        model = proxy.sourceModel()
+        status = index.data(StudyRoles.StatusRole)
+        if status == "idle":
+            QtCore.QTimer.singleShot(0, lambda i=QtCore.QPersistentModelIndex(source_index): model.ensure_preview(i.row()) if i.isValid() else None)
 
         tokens = theme_tokens(self.dark)
         painter.save()
-        painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing, True)
-        rect = option.rect.adjusted(2, 2, -2, -2)
+        painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
+        rect = option.rect.adjusted(1, 1, -1, -1)
         selected = bool(option.state & QtWidgets.QStyle.StateFlag.State_Selected)
         hovered = bool(option.state & QtWidgets.QStyle.StateFlag.State_MouseOver)
-        if selected or hovered:
-            color = QtGui.QColor(tokens["accent"] if selected else tokens["bg_hover"])
-            if selected:
-                color.setAlpha(28 if not self.dark else 38)
-            painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(color)
-            painter.drawRoundedRect(rect, GEOMETRY["radius_md"], GEOMETRY["radius_md"])
-        if selected:
-            painter.setBrush(QtGui.QColor(tokens["accent"]))
-            painter.drawRoundedRect(QtCore.QRectF(rect.left(), rect.top() + 8, 3, rect.height() - 16), 1.5, 1.5)
+        focused = bool(option.state & QtWidgets.QStyle.StateFlag.State_HasFocus)
+        if selected or hovered or focused:
+            fill = tokens["accent_light"] if selected else tokens["bg_hover"]
+            stroke = tokens["accent"] if focused else fill
+            painter.setBrush(QtGui.QColor(fill))
+            painter.setPen(QtGui.QPen(QtGui.QColor(stroke)))
+            painter.drawRoundedRect(QtCore.QRectF(rect), 8, 8)
+        if selected and not self.collapsed:
+            painter.fillRect(QtCore.QRect(rect.x() + 1, rect.y() + 12, 2, rect.height() - 24), QtGui.QColor(tokens["accent"]))
 
-        preview = index.data(StudyRoles.PreviewRole)
-        if self.collapsed:
-            preview_rect = QtCore.QRect(rect.left() + 4, rect.top() + 4, 36, 36)
-        else:
-            side = min(168, max(80, rect.width() - 20))
-            preview_rect = QtCore.QRect(rect.center().x() - side // 2, rect.top() + 7, side, 168)
+        side = 32 if self.collapsed else 48
+        inset = (rect.width() - side) // 2 if self.collapsed else 8
+        thumb = QtCore.QRect(rect.left() + inset, rect.center().y() - side // 2, side, side)
+        painter.setBrush(QtGui.QColor(tokens["viewer_bg"]))
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QtGui.QColor(tokens["bg_input"]))
-        painter.drawRoundedRect(QtCore.QRectF(preview_rect), GEOMETRY["radius_sm"], GEOMETRY["radius_sm"])
-        if isinstance(preview, QtGui.QImage) and not preview.isNull():
-            pixmap = QtGui.QPixmap.fromImage(preview)
-            scaled = pixmap.scaled(preview_rect.size(), Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
-            target = QtCore.QRect(
-                preview_rect.center().x() - scaled.width() // 2,
-                preview_rect.center().y() - scaled.height() // 2,
-                scaled.width(), scaled.height(),
-            )
-            clip = QtGui.QPainterPath()
-            clip.addRoundedRect(QtCore.QRectF(preview_rect), GEOMETRY["radius_sm"], GEOMETRY["radius_sm"])
-            painter.setClipPath(clip)
-            painter.drawPixmap(target, scaled)
-            painter.setClipping(False)
+        painter.drawRoundedRect(QtCore.QRectF(thumb), 5, 5)
+        image = index.data(StudyRoles.PreviewRole)
+        if image is not None and not image.isNull():
+            size = image.size().scaled(thumb.size() - QtCore.QSize(4, 4), Qt.AspectRatioMode.KeepAspectRatio)
+            target = QtCore.QRect(QtCore.QPoint(), size)
+            target.moveCenter(thumb.center())
+            painter.setRenderHint(QtGui.QPainter.RenderHint.SmoothPixmapTransform)
+            painter.drawImage(target, image)
         else:
-            placeholder = make_pixmap("file-image", tokens["text_disabled"], 30 if not self.collapsed else 18)
-            painter.drawPixmap(preview_rect.center() - QtCore.QPoint(placeholder.width() // 2, placeholder.height() // 2), placeholder)
-
-        status = str(index.data(StudyRoles.StatusRole) or "idle")
-        status_icon, status_color = {
-            "loading": ("loader-circle", tokens["text_secondary"]),
-            "error": ("circle-alert", STATUS["error"]),
-            "ok": ("circle-check", STATUS["success"]),
-        }.get(status, ("loader-circle", tokens["text_disabled"]))
-        status_pixmap = make_pixmap(status_icon, status_color, 16)
-        painter.drawPixmap(preview_rect.right() - 18, preview_rect.top() + 4, status_pixmap)
+            icon = "image-off" if status == "error" else "image"
+            target = QtCore.QRect(0, 0, 16, 16)
+            target.moveCenter(thumb.center())
+            painter.drawPixmap(target, make_pixmap(icon, "#C2B9AD", 16))
 
         if not self.collapsed:
-            filename_rect = QtCore.QRect(rect.left() + 12, preview_rect.bottom() + 8, rect.width() - 24, 22)
-            font = painter.font()
-            font.setPixelSize(GEOMETRY["font_sm"])
-            font.setWeight(QtGui.QFont.Weight.Medium)
+            x = thumb.right() + 10
+            width = max(0, rect.right() - x - 6)
+            name = index.data(Qt.ItemDataRole.DisplayRole) or ""
+            font = QtGui.QFont(option.font)
+            font.setPixelSize(self.font_size)
+            font.setWeight(QtGui.QFont.Weight.Medium if selected else QtGui.QFont.Weight.Normal)
             painter.setFont(font)
             painter.setPen(QtGui.QColor(tokens["text_primary"]))
-            name = str(index.data(Qt.ItemDataRole.DisplayRole) or "")
-            name = painter.fontMetrics().elidedText(name, Qt.TextElideMode.ElideMiddle, filename_rect.width())
-            painter.drawText(filename_rect, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, name)
-            frame_count = int(index.data(StudyRoles.FrameCountRole) or 1)
-            caption = f"{frame_count} кадров" if frame_count > 1 else "Снимок"
-            caption_rect = QtCore.QRect(filename_rect.left(), filename_rect.bottom(), filename_rect.width(), 18)
-            font.setPixelSize(GEOMETRY["font_xs"])
+            name_rect = QtCore.QRect(x, rect.top() + 5, width, 27)
+            title = painter.fontMetrics().elidedText(name, Qt.TextElideMode.ElideMiddle, width)
+            painter.drawText(name_rect, Qt.AlignmentFlag.AlignVCenter, title)
+
+            font.setPixelSize(max(12, self.font_size - 2))
             font.setWeight(QtGui.QFont.Weight.Normal)
             painter.setFont(font)
             painter.setPen(QtGui.QColor(tokens["text_secondary"]))
-            painter.drawText(caption_rect, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, caption)
+            extension = Path(name).suffix.lstrip(".").upper() or "DICOM"
+            frames = index.data(StudyRoles.FrameCountRole) or 1
+            description = f"{extension}  ·  {frames} кадр." if frames > 1 else extension
+            if status == "error":
+                description = "Превью недоступно"
+            painter.drawText(
+                QtCore.QRect(x, rect.top() + 31, width, 24), Qt.AlignmentFlag.AlignVCenter,
+                painter.fontMetrics().elidedText(description, Qt.TextElideMode.ElideRight, width),
+            )
         painter.restore()
 
 
@@ -267,7 +279,6 @@ class StudyListView(QtWidgets.QListView):
         self.setMouseTracking(True)
         self.setVerticalScrollMode(QtWidgets.QAbstractItemView.ScrollMode.ScrollPerPixel)
         self.setSelectionMode(QtWidgets.QAbstractItemView.SelectionMode.SingleSelection)
-        self.setDragEnabled(True)
         self.setAcceptDrops(True)
         self.setDropIndicatorShown(True)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -310,9 +321,8 @@ class SidebarWidget(QtWidgets.QWidget):
         self.setObjectName("sidebarRoot")
         self._extra_files = []
         self._collapsed = False
-        self._expanded_width = 260
+        self._expanded_width = 240
         self._dark = False
-        self._width_animation = None
         self._setup_ui()
 
     def _setup_ui(self):
@@ -322,31 +332,43 @@ class SidebarWidget(QtWidgets.QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
 
-        self.header = QtWidgets.QWidget(self)
-        self.header.setObjectName("sidebarHeader")
-        header_layout = QtWidgets.QGridLayout(self.header)
-        header_layout.setContentsMargins(16, 14, 8, 8)
-        header_layout.setHorizontalSpacing(6)
-        header_layout.setVerticalSpacing(0)
-        self.title_label = QtWidgets.QLabel("Исследования")
-        self.title_label.setProperty("role", "sectionTitle")
-        header_layout.addWidget(self.title_label, 0, 0)
+        self.brand = QtWidgets.QWidget(self)
+        self.brand.setObjectName("sidebarBrand")
+        brand_layout = QtWidgets.QHBoxLayout(self.brand)
+        brand_layout.setContentsMargins(12, 8, 8, 8)
+        brand_layout.setSpacing(8)
+        self.brand_icon = QtWidgets.QLabel()
+        self.brand_icon.setFixedSize(28, 28)
+        brand_layout.addWidget(self.brand_icon)
+        self.wordmark = QtWidgets.QLabel("Cadence")
+        self.wordmark.setObjectName("wordmark")
+        brand_layout.addWidget(self.wordmark, 1)
         self.toggle_button = QtWidgets.QToolButton()
         self.toggle_button.setProperty("buttonStyle", "ghost")
         self.toggle_button.setProperty("iconOnly", True)
-        self.toggle_button.setToolTip("Свернуть панель исследований")
         self.toggle_button.clicked.connect(self.toggle_collapsed)
-        header_layout.addWidget(self.toggle_button, 0, 1, 2, 1)
+        brand_layout.addWidget(self.toggle_button)
+        layout.addWidget(self.brand)
+
+        self.header = QtWidgets.QWidget(self)
+        header_layout = QtWidgets.QVBoxLayout(self.header)
+        header_layout.setContentsMargins(16, 16, 12, 8)
+        header_layout.setSpacing(4)
+        self.title_label = QtWidgets.QLabel("Файлы исследования")
+        self.title_label.setProperty("role", "sectionTitle")
+        self.title_label.setWordWrap(True)
+        header_layout.addWidget(self.title_label)
         self.count_label = QtWidgets.QLabel("0 файлов")
         self.count_label.setProperty("role", "caption")
-        header_layout.addWidget(self.count_label, 1, 0)
+        header_layout.addWidget(self.count_label)
         layout.addWidget(self.header)
 
         search_wrap = QtWidgets.QWidget()
         search_layout = QtWidgets.QHBoxLayout(search_wrap)
         search_layout.setContentsMargins(12, 4, 12, 8)
         self.search_bar = QtWidgets.QLineEdit()
-        self.search_bar.setPlaceholderText("Поиск по файлам…")
+        self.search_bar.setPlaceholderText("Найти файл")
+        self.search_bar.setAccessibleName("Поиск по файлам")
         self.search_bar.setClearButtonEnabled(True)
         self._search_action = self.search_bar.addAction(QtGui.QIcon(), QtWidgets.QLineEdit.ActionPosition.LeadingPosition)
         self._search_action.setToolTip("Поиск по файлам")
@@ -368,18 +390,15 @@ class SidebarWidget(QtWidgets.QWidget):
         self.list_view.setItemDelegate(self.delegate)
         self.list_view.viewDropped.connect(self.viewSwapToSidebar)
         self.list_view.externalPathsDropped.connect(self.externalPathsDropped)
-        self.list_view.doubleClicked.connect(self._activate_index)
+        self.list_view.activated.connect(self._activate_index)
 
         self.empty_widget = QtWidgets.QWidget()
         empty_layout = QtWidgets.QVBoxLayout(self.empty_widget)
-        empty_layout.setContentsMargins(20, 24, 20, 24)
-        empty_layout.addStretch()
+        empty_layout.setContentsMargins(16, 20, 16, 20)
         self.empty_icon = QtWidgets.QLabel()
         self.empty_icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        empty_layout.addWidget(self.empty_icon)
         self.empty_label = QtWidgets.QLabel("Файлы не найдены")
         self.empty_label.setProperty("role", "secondary")
-        self.empty_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.empty_label.setWordWrap(True)
         empty_layout.addWidget(self.empty_label)
         empty_layout.addStretch()
@@ -388,6 +407,7 @@ class SidebarWidget(QtWidgets.QWidget):
         self.stack.addWidget(self.list_view)
         self.stack.addWidget(self.empty_widget)
         layout.addWidget(self.stack, 1)
+        layout.setContentsMargins(0, 0, 0, 4)
 
         self._search_timer = QtCore.QTimer(self)
         self._search_timer.setSingleShot(True)
@@ -428,7 +448,7 @@ class SidebarWidget(QtWidgets.QWidget):
             self._expanded_width = self.width()
 
     def toggle_collapsed(self):
-        self.set_collapsed(not self._collapsed, animate=True)
+        self.set_collapsed(not self._collapsed)
 
     def set_collapsed(self, collapsed, animate=True):
         collapsed = bool(collapsed)
@@ -437,47 +457,26 @@ class SidebarWidget(QtWidgets.QWidget):
         if collapsed and not self._collapsed:
             self.remember_current_width()
         self._collapsed = collapsed
-        self.title_label.setVisible(not collapsed)
-        self.count_label.setVisible(not collapsed)
+        self.header.setVisible(not collapsed)
+        self.wordmark.setVisible(not collapsed)
+        self.brand_icon.setVisible(not collapsed)
+        self.brand.layout().setContentsMargins(6 if collapsed else 12, 8, 4 if collapsed else 8, 8)
         self._search_wrap.setVisible(not collapsed)
+        self.empty_label.setVisible(not collapsed)
         self.delegate.collapsed = collapsed
-        self.list_view.setSpacing(0 if collapsed else 2)
+        self.list_view.setContentsMargins(0 if collapsed else 8, 0, 0 if collapsed else 8, 0)
         self.list_view.setToolTip("Файлы исследования" if collapsed else "")
-        target = GEOMETRY["sidebar_collapsed"] if collapsed else self.expanded_width
-        self.toggle_button.setToolTip("Развернуть панель исследований" if collapsed else "Свернуть панель исследований")
+        tooltip = "Развернуть панель исследований" if collapsed else "Свернуть панель исследований"
+        self.toggle_button.setToolTip(tooltip)
+        self.toggle_button.setAccessibleName(tooltip)
         self._update_icons()
-        if not animate:
-            if collapsed:
-                self.setFixedWidth(target)
-            else:
-                self.setMinimumWidth(GEOMETRY["sidebar_min"])
-                self.setMaximumWidth(GEOMETRY["sidebar_max"])
-                self.resize(target, self.height())
-            self.delegate.sizeHintChanged.emit(QtCore.QModelIndex())
-            self.collapsedChanged.emit(collapsed)
-            return
-
-        start = self.width()
-        group = QtCore.QParallelAnimationGroup(self)
-        for property_name in (b"minimumWidth", b"maximumWidth"):
-            animation = QtCore.QPropertyAnimation(self, property_name, group)
-            animation.setStartValue(start)
-            animation.setEndValue(target)
-            animation.setDuration(250)
-            animation.setEasingCurve(QtCore.QEasingCurve.Type.OutCubic)
-            group.addAnimation(animation)
-        group.finished.connect(self._finish_width_animation)
-        self._width_animation = group
-        group.start(QtCore.QAbstractAnimation.DeletionPolicy.KeepWhenStopped)
-
-    def _finish_width_animation(self):
-        if self._collapsed:
+        if collapsed:
             self.setFixedWidth(GEOMETRY["sidebar_collapsed"])
         else:
             self.setMinimumWidth(GEOMETRY["sidebar_min"])
             self.setMaximumWidth(GEOMETRY["sidebar_max"])
         self.list_view.doItemsLayout()
-        self.collapsedChanged.emit(self._collapsed)
+        self.collapsedChanged.emit(collapsed)
 
     def toggle_visibility(self, _toggle_handle=None):
         self.toggle_collapsed()
@@ -498,7 +497,7 @@ class SidebarWidget(QtWidgets.QWidget):
             f"{visible} из {total}" if query else f"{total} {self._file_word(total)}"
         )
         self.empty_label.setText(
-            f"Ничего не найдено по запросу «{query}»" if query else "Файлы не найдены"
+            f"Ничего не найдено по запросу «{query}»" if query else "Откройте папку или перетащите её сюда"
         )
         self._update_empty_state()
 
@@ -531,9 +530,10 @@ class SidebarWidget(QtWidgets.QWidget):
         self._search_timer.stop()
         self.model.shutdown()
 
-    def apply_theme(self, dark):
+    def apply_theme(self, dark, font_size=15):
         self._dark = bool(dark)
         self.delegate.dark = self._dark
+        self.delegate.font_size = font_size
         self._update_icons()
         self.list_view.viewport().update()
 
@@ -543,4 +543,5 @@ class SidebarWidget(QtWidgets.QWidget):
         self.toggle_button.setIcon(make_icon(chevron, tokens["text_secondary"], 20))
         self.toggle_button.setIconSize(QtCore.QSize(20, 20))
         self._search_action.setIcon(make_icon("search", tokens["text_secondary"], 18))
-        self.empty_icon.setPixmap(make_pixmap("image-off", tokens["text_disabled"], 32))
+        icon_path = Path(__file__).resolve().parents[1] / "resources" / "cadence.png"
+        self.brand_icon.setPixmap(QtGui.QIcon(str(icon_path)).pixmap(28, 28))

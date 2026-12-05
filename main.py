@@ -4,7 +4,7 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from PyQt6 import QtGui, QtWidgets
+from PyQt6 import QtCore, QtGui, QtWidgets
 
 from core.logging_config import get_logger, install_exception_hooks, setup_logging
 from resources.design_tokens import GEOMETRY, build_stylesheet, register_inter_font
@@ -13,7 +13,7 @@ from ui.main_window import DICOMViewer
 
 def application_icon() -> QtGui.QIcon:
     """Return the bundled Cadence icon in source and PyInstaller builds."""
-    icon_path = Path(__file__).resolve().parent / "resources" / "cadence.png"
+    icon_path = Path(__file__).resolve().parent / "resources" / "cadence.ico"
     return QtGui.QIcon(str(icon_path))
 
 
@@ -29,8 +29,15 @@ def main():
     app = QtWidgets.QApplication(sys.argv)
     install_exception_hooks()
     app.setApplicationDisplayName("Cadence")
-    app.setApplicationName("Claude DICOM Viewer")
-    app.setOrganizationName("Anthropic-Inspired")
+    app.setApplicationName("Cadence")
+    app.setOrganizationName("Cadence")
+    settings = QtCore.QSettings()
+    if not settings.allKeys():
+        legacy = QtCore.QSettings("Anthropic-Inspired", "Claude DICOM Viewer")
+        for key in legacy.allKeys():
+            if key.split("/", 1)[0] in {"appearance", "viewer", "controls", "annotations", "files", "window", "sidebar", "view"}:
+                settings.setValue(key, legacy.value(key))
+        settings.sync()
     icon = application_icon()
     app.setWindowIcon(icon)
 
@@ -41,7 +48,7 @@ def main():
             import ctypes
 
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(
-                "Cadence.DICOMViewer.2"
+                "Cadence.DICOMViewer.3"
             )
         except (AttributeError, OSError):
             logger.debug("Не удалось установить Windows AppUserModelID", exc_info=True)
@@ -58,9 +65,13 @@ def main():
     app.setFont(font)
     app.setStyleSheet(build_stylesheet(False))
 
-    window = DICOMViewer()
+    window = DICOMViewer(settings)
     window.setWindowIcon(icon)
     window.show()
+    if len(sys.argv) > 1:
+        paths = [os.path.abspath(arg) for arg in sys.argv[1:] if os.path.exists(arg)]
+        if paths:
+            window._handle_external_drop_paths(paths)
 
     logger.info("Приложение запущено; журнал: %s", log_file)
     app.aboutToQuit.connect(lambda: logger.info("Приложение завершает работу"))

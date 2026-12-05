@@ -82,6 +82,7 @@ def make_pixmap(name: str, color: str = "#24221F", size: int = 20) -> QtGui.QPix
     pixmap = QtGui.QPixmap()
     if data:
         pixmap.loadFromData(data, "PNG")
+        pixmap.setDevicePixelRatio(2.0)
     return pixmap
 
 

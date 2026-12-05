@@ -18,14 +18,18 @@ class DesignSystemTests(unittest.TestCase):
         cls.app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 
     def test_required_palette_and_accessible_geometry(self):
-        self.assertEqual(LIGHT["bg_app"], "#FAF9F6")
-        self.assertEqual(LIGHT["accent"], "#D97757")
-        self.assertEqual(LIGHT["viewer_bg"], "#1A1918")
-        self.assertEqual(DARK["bg_app"], "#1F1E1C")
-        self.assertEqual(DARK["viewer_bg"], "#141312")
-        self.assertEqual(GEOMETRY["font_base"], 15)
-        self.assertEqual(GEOMETRY["hit_target"], 44)
-        self.assertIn("font-size: 15px", build_stylesheet(False))
+        def luminance(color):
+            channels = [int(color[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+            linear = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in channels]
+            return sum(c * weight for c, weight in zip(linear, (0.2126, 0.7152, 0.0722)))
+
+        for palette in (LIGHT, DARK):
+            for background, text in (("accent", "text_on_accent"), ("bg_panel", "text_secondary")):
+                low, high = sorted((luminance(palette[background]), luminance(palette[text])))
+                self.assertGreaterEqual((high + 0.05) / (low + 0.05), 4.5)
+            self.assertLess(luminance(palette["viewer_bg"]), 0.015)
+        self.assertGreaterEqual(GEOMETRY["font_base"], 15)
+        self.assertIn("font-size: 19px", build_stylesheet(False, 19))
 
     def test_every_application_icon_button_has_a_tooltip(self):
         window = DICOMViewer(settings=False)
@@ -76,6 +80,7 @@ class DesignSystemTests(unittest.TestCase):
         copied = self.app.clipboard().text()
         self.assertIn("Иванова Мария", copied)
         self.assertIn("Городская клиника", copied)
+        self.assertIn("Пол: N/A\nИсследование", copied)
         self.assertNotIn("Серия, которая не нужна для отчёта", copied)
 
         dialog.copy_report()

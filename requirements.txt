@@ -1,7 +1,6 @@
 PyQt6==6.11.0
-PyQt6-Fluent-Widgets==1.11.2
 pydicom==3.0.2
-numpy==2.4.0
+numpy==2.4.6
 Pillow==12.1.0
 
 # Pixel-data decoders for common compressed DICOM transfer syntaxes
