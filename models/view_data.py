@@ -12,7 +12,11 @@ class ViewData:
     adjusted_array: Optional[np.ndarray] = None
     qimage: Any = None
     pixmap_item: Any = None
-    pixel_spacing: float = 1.0
+    pixel_spacing: tuple[float, float] | None = None
+    spacing_source: str = ""
+    value_unit: str = ""
+    scalar_stats: bool = True
+    padding_range: tuple[float, float] | None = None
     rescale_slope: float = 1.0
     rescale_intercept: float = 0.0
     wc: Optional[float] = None

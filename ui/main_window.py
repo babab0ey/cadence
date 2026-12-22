@@ -34,7 +34,10 @@ from ui.overlays import clear_overlay_items, update_image_overlay
 logger = get_logger("main_window")
 
 
-class DICOMViewer(QtWidgets.QMainWindow):
+from ui.workflow import StudyWorkflow, TOOL_GUIDE
+
+
+class DICOMViewer(StudyWorkflow, QtWidgets.QMainWindow):
     WINDOW_TITLE = "Просмотр снимков"
 
     def __init__(self, settings=None):
@@ -61,7 +64,6 @@ class DICOMViewer(QtWidgets.QMainWindow):
         self._focus_restore_sidebar_visible = True
         self._focus_restore_toolbar_visible = True
         self._focus_restore_toggle_visible = True
-        self._focus_hint_shown = False
         self._system_fullscreen_active = False
         self._system_fullscreen_started_focus = False
         self._fullscreen_restore_geometry = None
@@ -94,7 +96,7 @@ class DICOMViewer(QtWidgets.QMainWindow):
             self.app_config["dark_theme"] = self.is_dark_theme
             self.app_config["large_ui"] = self.settings.value("appearance/large_ui", False, type=bool)
             saved_font_size = self.settings.value(
-                "appearance/font_size", 17 if self.app_config["large_ui"] else 15, type=int
+                "appearance/font_size", 17, type=int
             )
             self.app_config["font_size"] = saved_font_size if saved_font_size in (15, 17, 19) else 15
             self.app_config["show_image_metadata"] = self.settings.value("viewer/show_metadata", False, type=bool)
@@ -161,6 +163,7 @@ class DICOMViewer(QtWidgets.QMainWindow):
         self._setup_layout_for_mode(self.current_mode_index)
         self.setAcceptDrops(True)
         self._setup_shortcuts()
+        self.sidebar.filtered.connect(self._refresh_viewer_status)
 
         QtCore.QTimer.singleShot(0, self._set_initial_focus_and_border)
         self._apply_theme()
@@ -202,7 +205,9 @@ class DICOMViewer(QtWidgets.QMainWindow):
     def _update_window_title(self):
         parts = []
         if self._study_title_context_active:
-            loaded = next((item for item in self.view_data if item.file_path), None)
+            loaded = self.view_data[self.last_active_view_index]
+            if not loaded.file_path:
+                loaded = None
             if loaded is not None:
                 patient = self._short_patient_name(loaded.patient_name)
                 date = self._display_study_date(loaded.study_date)
@@ -247,9 +252,7 @@ class DICOMViewer(QtWidgets.QMainWindow):
         self.sidebar = SidebarWidget()
         self.sidebar.viewSwapToSidebar.connect(self._handle_main_view_to_sidebar_drop)
         self.sidebar.externalPathsDropped.connect(self._handle_external_drop_paths)
-        self.sidebar.fileActivated.connect(
-            lambda path: self._start_file_load(path, self.last_active_view_index)
-        )
+        self.sidebar.fileActivated.connect(self._choose_file)
         self.splitter.addWidget(self.sidebar)
         # Compatibility name used by focus-mode restoration; the control now
         # lives inside the sidebar header instead of consuming a divider column.
@@ -258,7 +261,7 @@ class DICOMViewer(QtWidgets.QMainWindow):
         # Viewport container (with padding around grid)
         self.viewport_container = QtWidgets.QWidget()
         viewport_layout = QtWidgets.QVBoxLayout(self.viewport_container)
-        viewport_layout.setContentsMargins(8, 8, 8, 4)
+        viewport_layout.setContentsMargins(7, 7, 7, 4)
         viewport_layout.setSpacing(4)
 
         self.stack = QtWidgets.QStackedWidget()
@@ -266,18 +269,12 @@ class DICOMViewer(QtWidgets.QMainWindow):
         self.viewer_footer = QtWidgets.QWidget(self.viewport_container)
         footer = QtWidgets.QHBoxLayout(self.viewer_footer)
         footer.setContentsMargins(4, 0, 4, 0)
-        footer.setSpacing(8)
+        footer.setSpacing(3)
         self.viewer_status = QtWidgets.QLabel()
         self.viewer_status.setObjectName("viewerStatus")
         self.viewer_status.setTextFormat(Qt.TextFormat.PlainText)
         self.viewer_status.setSizePolicy(QtWidgets.QSizePolicy.Policy.Ignored, QtWidgets.QSizePolicy.Policy.Preferred)
-        footer.addWidget(self.viewer_status, 1)
-        self.viewer_hint = QtWidgets.QLabel("Копировать снимок")
-        self.viewer_hint.setObjectName("viewerHint")
-        footer.addWidget(self.viewer_hint)
-        self.viewer_key = QtWidgets.QLabel("Ctrl+C")
-        self.viewer_key.setObjectName("viewerKey")
-        footer.addWidget(self.viewer_key)
+        self._setup_footer(footer)
         viewport_layout.addWidget(self.viewer_footer)
         self._notice_timer = QtCore.QTimer(self)
         self._notice_timer.setSingleShot(True)
@@ -291,10 +288,10 @@ class DICOMViewer(QtWidgets.QMainWindow):
         self.focus_controls = QtWidgets.QFrame(self.viewport_container)
         self.focus_controls.setObjectName("focusControls")
         focus_controls_layout = QtWidgets.QHBoxLayout(self.focus_controls)
-        focus_controls_layout.setContentsMargins(6, 6, 6, 6)
+        focus_controls_layout.setContentsMargins(2, 2, 2, 2)
         focus_controls_layout.setSpacing(6)
 
-        self.focus_info_button = QtWidgets.QPushButton("Инфо")
+        self.focus_info_button = QtWidgets.QPushButton("Пациент")
         self.focus_info_button.setObjectName("focusInfoButton")
         self.focus_info_button.setToolTip("Информация о пациенте")
         self.focus_info_button.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -302,30 +299,25 @@ class DICOMViewer(QtWidgets.QMainWindow):
         self.focus_info_button.clicked.connect(self.show_study_info_dialog)
         focus_controls_layout.addWidget(self.focus_info_button)
 
-        focus_copy_button = QtWidgets.QPushButton()
+        focus_copy_button = QtWidgets.QPushButton("Копировать")
         focus_copy_button.setProperty("buttonStyle", "ghost")
-        focus_copy_button.setProperty("iconOnly", True)
+        focus_copy_button.setProperty("iconOnly", False)
         focus_copy_button.setToolTip("Копировать снимок · Ctrl+C")
         focus_copy_button.setAccessibleName("Копировать снимок")
         focus_copy_button.setIcon(make_icon("copy", "#F5F3EF", 18))
         focus_copy_button.clicked.connect(self.copy_active_image)
         focus_controls_layout.addWidget(focus_copy_button)
 
-        self.focus_exit_button = QtWidgets.QPushButton("Выйти")
+        self.focus_exit_button = QtWidgets.QPushButton("Назад")
         self.focus_exit_button.setObjectName("focusExitButton")
         self.focus_exit_button.setToolTip("Вернуться к предыдущей раскладке (Esc)")
         self.focus_exit_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.focus_exit_button.setIcon(make_icon("minimize-2", "#F5F3EF", 20))
         self.focus_exit_button.clicked.connect(self._exit_single_view_mode)
         focus_controls_layout.addWidget(self.focus_exit_button)
-        self.focus_controls.adjustSize()
+        footer.addWidget(self.focus_controls)
         self.focus_controls.hide()
 
-        self.focus_hint = QtWidgets.QLabel("Esc или двойной клик — выйти", self.viewport_container)
-        self.focus_hint.setObjectName("focusHint")
-        self.focus_hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.focus_hint.adjustSize()
-        self.focus_hint.hide()
 
     def _setup_toolbar(self):
         self.toolbar = TopToolbar(self)
@@ -346,6 +338,8 @@ class DICOMViewer(QtWidgets.QMainWindow):
         self._escape_shortcut = escape_shortcut
 
     def _focus_search(self):
+        if self.home and self.home.isVisible():
+            return
         if self.focus_mode:
             self._exit_single_view_mode()
         if self.sidebar.is_collapsed:
@@ -354,16 +348,24 @@ class DICOMViewer(QtWidgets.QMainWindow):
         self.sidebar.search_bar.selectAll()
 
     def _handle_toolbar_action(self, action_name):
+        if self.home and self.home.isVisible() and action_name not in ("open_folder", "open_file", "settings", "help", "toggle_theme"):
+            return
+        if action_name == "clear_drawings" and not self._allow_discard(range(MAX_VIEWS)):
+            return
+        if action_name == "clear_active" and not self._allow_discard([self.last_active_view_index]):
+            return
         mapping = {
             "open_file": self.open_file_for_active_view,
             "open_folder": self.open_folder,
             "clear_active": self.clear_active_view_data,
-            "clear_all": self.clear_all_views_data,
+            "clear_all": self.close_study,
             "export": self.export_active_image,
+            "export_roi": self.export_roi,
             "copy": self.copy_active_image,
             "copy_all": self.copy_visible_images,
             "info": self.show_study_info_dialog,
             "clear_drawings": self.clear_interactive_overlays,
+            "actual_size": self._scale_active,
             "zoom_in": self.zoom_in,
             "zoom_out": self.zoom_out,
             "reset_view": self.reset_view,
@@ -386,6 +388,7 @@ class DICOMViewer(QtWidgets.QMainWindow):
         if index != self.current_mode_index:
             self._setup_layout_for_mode(index)
             self._autofill_visible_views_from_sidebar()
+            self.toolbar.set_current_mode(index)
 
     def _autofill_visible_views_from_sidebar(self):
         """Fill newly visible empty viewports from the current study catalogue."""
@@ -411,9 +414,11 @@ class DICOMViewer(QtWidgets.QMainWindow):
         candidates = []
         for file_path in self.sidebar.extra_files:
             normalized = os.path.normcase(os.path.abspath(file_path))
-            if normalized not in occupied and os.path.isfile(file_path):
+            if normalized not in occupied:
                 occupied.add(normalized)
                 candidates.append(file_path)
+                if len(candidates) == len(empty_indices):
+                    break
         for view_index, file_path in zip(empty_indices, candidates):
             self._start_file_load(file_path, view_index)
 
@@ -505,9 +510,6 @@ class DICOMViewer(QtWidgets.QMainWindow):
         if not (0 <= view_index < MAX_VIEWS):
             return
         focused_view = self.all_views[view_index]
-        start_position = focused_view.mapTo(self.viewport_container, QtCore.QPoint(0, 0))
-        start_rect = QtCore.QRect(start_position, focused_view.size())
-        snapshot = focused_view.grab()
         if not self.focus_mode:
             self._focus_restore_mode = self.current_mode_index
             self._focus_restore_sidebar_visible = self.sidebar.isVisible()
@@ -520,65 +522,9 @@ class DICOMViewer(QtWidgets.QMainWindow):
         self.toggle_handle.hide()
         self.toolbar.hide()
         self._show_only_view(view_index)
-        QtCore.QTimer.singleShot(
-            0,
-            lambda rect=start_rect, pixmap=snapshot, view=focused_view: self._animate_focus_expansion(view, rect, pixmap),
-        )
         self.focus_controls.show()
-        self.focus_controls.raise_()
-        if not self._focus_hint_shown:
-            self._focus_hint_shown = True
-            self.focus_hint.show()
-            self.focus_hint.raise_()
-            QtCore.QTimer.singleShot(4500, self.focus_hint.hide)
-        self._position_focus_overlays()
+        self._refresh_viewer_status()
         self.all_views[view_index].setFocus(Qt.FocusReason.OtherFocusReason)
-
-    def _animate_focus_expansion(self, focused_view, start_rect, snapshot):
-        if snapshot.isNull() or not self.viewport_container.isVisible():
-            return
-        end_position = focused_view.mapTo(self.viewport_container, QtCore.QPoint(0, 0))
-        end_rect = QtCore.QRect(end_position, focused_view.size())
-        overlay = QtWidgets.QLabel(self.viewport_container)
-        overlay.setObjectName("focusTransition")
-        overlay.setPixmap(snapshot)
-        overlay.setScaledContents(True)
-        overlay.setGeometry(start_rect)
-        overlay.show()
-        overlay.raise_()
-        opacity_effect = QtWidgets.QGraphicsOpacityEffect(overlay)
-        overlay.setGraphicsEffect(opacity_effect)
-        opacity_effect.setOpacity(0.96)
-        geometry = QtCore.QPropertyAnimation(overlay, b"geometry")
-        geometry.setStartValue(start_rect)
-        geometry.setEndValue(end_rect)
-        opacity = QtCore.QPropertyAnimation(opacity_effect, b"opacity")
-        opacity.setStartValue(0.96)
-        opacity.setEndValue(0.0)
-        group = QtCore.QParallelAnimationGroup(self)
-        for animation in (geometry, opacity):
-            animation.setDuration(300)
-            animation.setEasingCurve(QtCore.QEasingCurve.Type.OutCubic)
-            group.addAnimation(animation)
-        group.finished.connect(overlay.deleteLater)
-        group.finished.connect(lambda: setattr(self, "_focus_transition", None))
-        self._focus_transition = group
-        group.start()
-
-    def _animate_layout_transition(self, duration=200):
-        if not self.isVisible() or not hasattr(self, "view_container_widget"):
-            return
-        effect = QtWidgets.QGraphicsOpacityEffect(self.view_container_widget)
-        effect.setOpacity(0.28)
-        self.view_container_widget.setGraphicsEffect(effect)
-        animation = QtCore.QPropertyAnimation(effect, b"opacity", self)
-        animation.setStartValue(0.28)
-        animation.setEndValue(1.0)
-        animation.setDuration(duration)
-        animation.setEasingCurve(QtCore.QEasingCurve.Type.OutCubic)
-        animation.finished.connect(lambda: self.view_container_widget.setGraphicsEffect(None))
-        self._layout_transition = animation
-        animation.start()
 
     def _show_only_view(self, view_index):
         while self.view_layout.count():
@@ -586,7 +532,6 @@ class DICOMViewer(QtWidgets.QMainWindow):
             widget = item.widget()
             if widget:
                 widget.hide()
-                widget.setParent(None)
         focused_view = self.all_views[view_index]
         # Span the complete 2x2 grid.  The previous layout may leave stretch
         # factors on its second row/column; a 1x1 cell would then occupy only
@@ -596,7 +541,7 @@ class DICOMViewer(QtWidgets.QMainWindow):
         for index, view in enumerate(self.all_views):
             if index != view_index:
                 view.hide()
-        self._update_single_view_display(view_index)
+        self._update_single_view_display(view_index, preserve_view=not focused_view.auto_fit)
 
     def _exit_single_view_mode(self):
         if self._system_fullscreen_active:
@@ -607,7 +552,6 @@ class DICOMViewer(QtWidgets.QMainWindow):
         self.focus_mode = False
         self._focus_view_index = None
         self.focus_controls.hide()
-        self.focus_hint.hide()
         self.sidebar.setVisible(self._focus_restore_sidebar_visible)
         self.toggle_handle.setVisible(self._focus_restore_toggle_visible)
         self.toolbar.setVisible(self._focus_restore_toolbar_visible)
@@ -615,6 +559,8 @@ class DICOMViewer(QtWidgets.QMainWindow):
         self._focus_restore_mode = None
 
     def _toggle_system_fullscreen(self):
+        if self.home and self.home.isVisible():
+            return
         if self._system_fullscreen_active:
             started_focus = self._system_fullscreen_started_focus
             self._leave_system_fullscreen()
@@ -648,24 +594,11 @@ class DICOMViewer(QtWidgets.QMainWindow):
         QtCore.QTimer.singleShot(0, self._position_focus_overlays)
 
     def _position_focus_overlays(self):
-        if not hasattr(self, "focus_controls") or not self.focus_controls.isVisible():
-            return
-        self.focus_controls.adjustSize()
-        margin = 18
-        controls_x = max(margin, self.viewport_container.width() - self.focus_controls.width() - margin)
-        self.focus_controls.move(controls_x, margin)
-        self.focus_controls.raise_()
-        if self.focus_hint.isVisible():
-            self.focus_hint.adjustSize()
-            hint_x = max(margin, self.viewport_container.width() - self.focus_hint.width() - margin)
-            self.focus_hint.move(hint_x, margin + self.focus_controls.height() + 10)
-            self.focus_hint.raise_()
+        self.viewer_footer.updateGeometry()
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        self._position_focus_overlays()
-        if hasattr(self, "viewer_key"):
-            self.viewer_hint.setVisible(self.width() >= 880)
+        if hasattr(self, "toolbar"):
             self._refresh_viewer_status()
 
     def _resize_sidebar(self, collapsed):
@@ -693,7 +626,7 @@ class DICOMViewer(QtWidgets.QMainWindow):
         self.view_container_widget = QtWidgets.QWidget()
         self.view_layout = QtWidgets.QGridLayout(self.view_container_widget)
         self.view_layout.setContentsMargins(0, 0, 0, 0)
-        self.view_layout.setSpacing(8)
+        self.view_layout.setSpacing(6)
         for i in range(MAX_VIEWS):
             scene = QtWidgets.QGraphicsScene(self)
             view = InteractiveGraphicsView(scene, self)
@@ -718,10 +651,15 @@ class DICOMViewer(QtWidgets.QMainWindow):
             view.windowLevelFinished.connect(self._on_window_level_finished)
             view.frameChangeRequested.connect(self._on_frame_change_requested)
             view.errorDetailsRequested.connect(self._show_error_details)
+            view.undo_stack.canUndoChanged.connect(self._undo_available)
             self.all_scenes.append(scene)
             self.all_views.append(view)
             view.setVisible(False)
         self.stack.addWidget(self.view_container_widget)
+
+    def _undo_available(self, *_):
+        if not self._is_closing and hasattr(self, "toolbar"):
+            self.toolbar.undo_button.setEnabled(self.all_views[self.last_active_view_index].undo_stack.canUndo())
 
     def _setup_layout_for_mode(self, mode_index):
         self.current_mode_index = mode_index
@@ -732,7 +670,6 @@ class DICOMViewer(QtWidgets.QMainWindow):
             widget = item.widget()
             if widget:
                 widget.setVisible(False)
-                widget.setParent(None)
 
         if mode_index == 0:
             if not (0 <= self.last_active_view_index < MAX_VIEWS):
@@ -770,14 +707,10 @@ class DICOMViewer(QtWidgets.QMainWindow):
 
         for i in range(MAX_VIEWS):
             if i not in indices_to_show:
-                file_path = self.view_data[i].file_path
-                if file_path and os.path.exists(file_path):
-                    if file_path not in self.sidebar.extra_files:
-                        self.sidebar.extra_files.append(file_path)
-                    self._clear_view_data(i)
+                # A hidden pane still owns its scene, zoom state and undo stack.
+                # At most four images are retained. Release them on study close.
                 self.all_views[i].setVisible(False)
 
-        self.sidebar.update_sidebar()
         self._update_visible_views_display()
         if hasattr(self, 'toolbar') and self.toolbar.tool_group:
             self.set_tool_for_visible_views(self._get_current_tool())
@@ -796,7 +729,11 @@ class DICOMViewer(QtWidgets.QMainWindow):
                 if i != first_visible_idx:
                     self._update_view_border(i, False)
             QtCore.QTimer.singleShot(0, lambda: self.all_views[first_visible_idx].setFocus(Qt.FocusReason.OtherFocusReason))
-        self._animate_layout_transition(200)
+        path = self.view_data[self.last_active_view_index].file_path
+        if path:
+            self.sidebar.select_file(path)
+        self._update_window_title()
+        self._refresh_viewer_status()
 
     def _get_visible_indices(self):
         if self.current_mode_index == 0:
@@ -838,6 +775,7 @@ class DICOMViewer(QtWidgets.QMainWindow):
         if path:
             self.sidebar.select_file(path)
         view_object.setFocus(Qt.FocusReason.OtherFocusReason)
+        self._update_window_title()
         self._refresh_viewer_status()
 
     def _update_view_border(self, index, active):
@@ -849,9 +787,12 @@ class DICOMViewer(QtWidgets.QMainWindow):
         if getattr(view, "_border_state", None) == state:
             return
         view._border_state = state
-        border = "#CD846A" if active else "#49453D"
+        view.image_tag.setProperty("active", active)
+        view.image_tag.style().unpolish(view.image_tag)
+        view.image_tag.style().polish(view.image_tag)
+        border = "#ED8964" if active else tokens["viewer_bg"]
         view.setStyleSheet(
-            f"QGraphicsView {{ border: 1px solid {border}; border-radius: 6px; "
+            f"QGraphicsView {{ border: 3px solid {border}; border-radius: 8px; "
             f"background: {tokens['viewer_bg']}; }}"
         )
         view.setBackgroundBrush(QtGui.QBrush(QtGui.QColor(tokens["viewer_bg"])))
@@ -906,6 +847,9 @@ class DICOMViewer(QtWidgets.QMainWindow):
         if self._is_closing or not 0 <= target_idx < MAX_VIEWS or dropped_file_path not in self.sidebar.extra_files:
             return
 
+        if not self._allow_discard([target_idx]):
+            return
+
         def finalize_sidebar_drop(view_index, _view_data):
             if dropped_file_path not in self.sidebar.extra_files:
                 return
@@ -916,6 +860,8 @@ class DICOMViewer(QtWidgets.QMainWindow):
 
     def _handle_main_view_to_sidebar_drop(self, source_view_idx, source_file_path):
         if not 0 <= source_view_idx < MAX_VIEWS or self.view_data[source_view_idx].file_path != source_file_path:
+            return
+        if not self._allow_discard([source_view_idx]):
             return
         if source_file_path not in self.sidebar.extra_files:
             self.sidebar.extra_files.append(source_file_path)
@@ -939,7 +885,10 @@ class DICOMViewer(QtWidgets.QMainWindow):
         filter_parts.append("Все файлы (*)")
         file_name, _ = QtWidgets.QFileDialog.getOpenFileName(
             self, f"Открыть файл для окна {view_index + 1}", last_dir, ";;".join(filter_parts))
-        if file_name:
+        if file_name and self._allow_discard([view_index]):
+            if self.home and self.home.isVisible():
+                self.load_files([file_name])
+                return
             self.last_opened_folder = os.path.dirname(file_name)
             self._scan_token += 1
             self.scan_pool.clear()
@@ -984,6 +933,11 @@ class DICOMViewer(QtWidgets.QMainWindow):
     def load_files(self, file_paths):
         if not file_paths:
             return
+        if not self._allow_discard(range(MAX_VIEWS)):
+            return
+        if self.focus_mode:
+            self._exit_single_view_mode()
+        self._show_workspace()
         first_file = os.path.abspath(file_paths[0])
         if not self._study_title_context_active or not self.last_opened_folder:
             self.last_opened_folder = os.path.dirname(first_file)
@@ -1001,7 +955,7 @@ class DICOMViewer(QtWidgets.QMainWindow):
         self._setup_layout_for_mode(new_mode)
         self._load_files_into_views(files_for_main)
         self.sidebar.search_bar.clear()
-        self.sidebar.update_sidebar()
+        self.sidebar.update_sidebar(sorted_already=True)
         self._refresh_viewer_status()
 
     def _load_files_into_views(self, files_to_load):
@@ -1058,6 +1012,7 @@ class DICOMViewer(QtWidgets.QMainWindow):
             self._clear_view_data(view_index)
             self.view_data[view_index] = vd
             self._update_single_view_display(view_index)
+            self._refresh_viewer_status()
             self._study_title_context_active = True
             self._update_window_title()
             return True
@@ -1119,6 +1074,7 @@ class DICOMViewer(QtWidgets.QMainWindow):
             "preserved_view_state": preserved_view_state,
         }
         self._active_load_token_by_view[view_index] = token
+        self._sync_previews()
         self.all_views[view_index].set_loading(True)
         self._refresh_viewer_status()
         logger.debug("Загрузка поставлена в очередь: %s", file_path)
@@ -1136,6 +1092,7 @@ class DICOMViewer(QtWidgets.QMainWindow):
         if self._active_load_token_by_view.get(view_index) != token:
             return
         self._active_load_token_by_view.pop(view_index, None)
+        self._sync_previews()
         try:
             preserved_view_state = context.get("preserved_view_state")
             if preserved_view_state is not None:
@@ -1168,7 +1125,7 @@ class DICOMViewer(QtWidgets.QMainWindow):
             callback = context.get("on_success")
             if callback:
                 callback(view_index, view_data)
-            logger.info("Файл успешно открыт: %s", context["file_path"])
+            logger.debug("Файл успешно открыт")
         except BaseException as exc:
             self.all_views[view_index].set_loading(False)
             error = wrap_unexpected_error(exc, context["file_path"])
@@ -1188,9 +1145,12 @@ class DICOMViewer(QtWidgets.QMainWindow):
         if self._active_load_token_by_view.get(view_index) != token:
             return
         self._active_load_token_by_view.pop(view_index, None)
+        self._sync_previews()
         self.all_views[view_index].set_loading(False)
         details = f"{error.user_title}\n\n{error.user_message}\n\nКод ошибки: {error.code}"
-        if context["preserved_view_state"] is None:
+        if self.view_data[view_index].file_path:
+            self.sidebar.select_file(self.view_data[view_index].file_path)
+        elif context["preserved_view_state"] is None:
             self._clear_view_data(view_index)
             self.all_views[view_index].set_error_state(error.user_message, details)
         self._refresh_viewer_status()
@@ -1220,17 +1180,29 @@ class DICOMViewer(QtWidgets.QMainWindow):
         )
 
     def _refresh_viewer_status(self):
-        if self._notice_timer.isActive():
+        mode = self._sync_controls()
+        feedback = self._notice_timer.isActive()
+        if self.viewer_status.property("feedback") != feedback:
+            self.viewer_status.setProperty("feedback", feedback)
+            self.viewer_status.style().unpolish(self.viewer_status)
+            self.viewer_status.style().polish(self.viewer_status)
+        if feedback:
             self._set_status_text(self.viewer_status.toolTip())
+            return
+        if self.home:
+            self.home.status.clear()
+        if self._different_patients([self.last_active_view_index] if self.focus_mode else self._get_visible_indices()):
+            self._set_status_text("Проверьте снимки — данные пациентов различаются")
+            return
+        if mode in TOOL_GUIDE:
+            self._set_status_text(TOOL_GUIDE[mode])
             return
         index = self.last_active_view_index
         data = self.view_data[index]
         loaded = data.is_loaded() and index not in self._active_load_token_by_view
-        self.viewer_key.setVisible(loaded)
-        self.viewer_hint.setVisible(loaded and self.width() >= 880)
         if loaded:
             height, width = data.original_array.shape[:2]
-            fields = [os.path.basename(data.file_path), f"{width} × {height}"]
+            fields = [os.path.basename(data.file_path or "Снимок"), f"{width} × {height}"]
             if data.number_of_frames > 1:
                 fields.append(f"Кадр {data.current_frame_index + 1} из {data.number_of_frames}")
             self._set_status_text("   ·   ".join(fields))
@@ -1242,6 +1214,9 @@ class DICOMViewer(QtWidgets.QMainWindow):
     def _notify(self, kind, title, content, duration=4000):
         self._set_status_text(f"{title} · {content}" if content else title)
         self._notice_timer.start(duration)
+        if self.home and self.home.isVisible():
+            self.home.status.setText(self.viewer_status.toolTip())
+        self._refresh_viewer_status()
 
     def _show_error_details(self, details):
         message = QtWidgets.QMessageBox(self)
@@ -1301,14 +1276,14 @@ class DICOMViewer(QtWidgets.QMainWindow):
                 view.resetTransform()
             return
 
-        view.set_image_data(vd.adjusted_array, vd.pixel_spacing, pixmap_item)
+        view.set_image_data(vd.adjusted_array, vd.pixel_spacing, pixmap_item, vd)
         pixmap_item.setZValue(0)
         pixmap_item.setTransformationMode(
             Qt.TransformationMode.SmoothTransformation
             if self.app_config.get("smooth_interpolation", True) else Qt.TransformationMode.FastTransformation
         )
         if preview_source_size is None:
-            view.set_image_label(os.path.basename(vd.file_path or "Снимок"))
+            view.set_image_label(f"{view_index+1}   ·   " + os.path.basename(vd.file_path or "Снимок"))
         self._apply_item_transformations(view_index, source_size=preview_source_size)
         scene_rect = pixmap_item.sceneBoundingRect()
         scene.setSceneRect(scene_rect)
@@ -1329,7 +1304,7 @@ class DICOMViewer(QtWidgets.QMainWindow):
     def _update_visible_views_display(self):
         for i, view in enumerate(self.all_views):
             if view.isVisible():
-                self._update_single_view_display(i)
+                self._update_single_view_display(i, preserve_view=not view.auto_fit)
 
     def _update_image_overlay(self, view_index):
         if not (0 <= view_index < MAX_VIEWS):
@@ -1350,7 +1325,7 @@ class DICOMViewer(QtWidgets.QMainWindow):
                 if vd.base_8bit_array is not None:
                     update_brightness_contrast_only(vd, self.brightness, self.contrast, self.negative_mode)
                     if self.all_views[i]:
-                        self.all_views[i].set_image_data(vd.adjusted_array, vd.pixel_spacing, vd.pixmap_item)
+                        self.all_views[i].set_image_data(vd.adjusted_array, vd.pixel_spacing, vd.pixmap_item, vd)
             for index in self._get_visible_indices():
                 self._update_single_view_display(index, preserve_view=True)
         except BaseException as exc:
@@ -1402,6 +1377,9 @@ class DICOMViewer(QtWidgets.QMainWindow):
             )
             return
 
+        if not self._allow_discard([view_index]):
+            view_object.set_frame_navigation(view_data.current_frame_index, view_data.number_of_frames)
+            return
         previous_frame = view_data.current_frame_index
         frame_count = view_data.number_of_frames
 
@@ -1413,7 +1391,7 @@ class DICOMViewer(QtWidgets.QMainWindow):
             view_index,
             on_failure=restore_frame_controls,
             frame_index=target_frame,
-            window_level_override=(view_data.wc, view_data.ww) if view_data.wc is not None else None,
+            window_level_override=(view_data.wc, view_data.ww) if view_data.wc is not None and (view_data.wc, view_data.ww) != view_data.original_window else None,
             preserve_existing_view=True,
         )
         if token is not None:
@@ -1588,7 +1566,7 @@ class DICOMViewer(QtWidgets.QMainWindow):
         view.setDragMode(QtWidgets.QGraphicsView.DragMode.NoDrag)
         view.setCursor(Qt.CursorShape.ArrowCursor)
         view.image_array_ref = None
-        view.pixel_spacing = 1.0
+        view.pixel_spacing = None
         view.pixmap_item_ref = None
         view._paired_view = None
         view.tool_mode = ToolManager.TOOL_NONE
@@ -1599,6 +1577,7 @@ class DICOMViewer(QtWidgets.QMainWindow):
         token = self._active_load_token_by_view.pop(view_index, None)
         context = self._pending_loads.pop(token, None)
         if context:
+            self._sync_previews()
             context["task"].cancelled = True
             if context["batch_id"] is not None:
                 self._on_batch_file_finished(context["batch_id"], view_index, None)
@@ -1621,6 +1600,9 @@ class DICOMViewer(QtWidgets.QMainWindow):
         self.scan_pool.clear()
         self._batch_load_state = None
         self._notice_timer.stop()
+        self._window_level_render_timer.stop()
+        self._window_level_state.clear()
+        self._pending_window_level_view_index = None
         for i in range(MAX_VIEWS):
             self._cancel_pending_load(i)
             self._clear_view_data(i)
@@ -1674,7 +1656,7 @@ class DICOMViewer(QtWidgets.QMainWindow):
             logger.warning("Ошибка копирования снимка: %s", exc)
             self._notify("error", "Не удалось скопировать снимок", "Попробуйте ещё раз")
             return False
-        self._notify("success", "Снимок скопирован", "Вставьте его в документ через Ctrl+V", duration=2600)
+        self._notify("success", "Снимок скопирован", "Вставьте в Word через Ctrl+V", duration=2600)
         return True
 
     def copy_visible_images(self):
@@ -1692,6 +1674,8 @@ class DICOMViewer(QtWidgets.QMainWindow):
         if not loaded:
             self._notify("info", "Нет снимков для копирования", "Откройте исследование")
             return False
+        if not self._confirm_combination([i for _, _, i in loaded]):
+            return False
         if len(slots) == 1:
             return self.copy_active_image(loaded[0][2])
 
@@ -1704,12 +1688,33 @@ class DICOMViewer(QtWidgets.QMainWindow):
             logger.warning("Ошибка копирования раскладки: %s", exc)
             self._notify("error", "Не удалось скопировать раскладку", "Попробуйте ещё раз")
             return False
-        self._notify("success", "Раскладка скопирована", "Вставьте общую картинку через Ctrl+V", duration=2600)
+        self._notify("success", "Снимки скопированы", "Вставьте в Word через Ctrl+V", duration=2600)
         return True
+
+    def export_roi(self):
+        index = self.last_active_view_index
+        view, data = self.all_views[index], self.view_data[index]
+        rect = next((g.roi_bounds for g in reversed(view.measurement_items)
+                     if hasattr(g, "roi_bounds") and g.scene() is view.scene()), None)
+        if rect is None or data.adjusted_array is None or index in self._active_load_token_by_view:
+            self._notify("info", "Сначала выделите область", "Выберите прямоугольник или эллипс в инструментах")
+            return
+        filename, _ = QtWidgets.QFileDialog.getSaveFileName(
+            self, "Сохранить прямоугольный фрагмент без пометок", "Фрагмент.png",
+            "PNG (*.png);;JPEG (*.jpg *.jpeg);;BMP (*.bmp);;TIFF (*.tif *.tiff)")
+        if not filename:
+            return
+        r = rect.toAlignedRect()
+        fragment = convert_numpy_to_qimage(data.adjusted_array[r.y():r.y()+r.height(), r.x():r.x()+r.width()])
+        transform = QtGui.QTransform().rotate(data.rotation).scale(-1 if data.flip_h else 1, -1 if data.flip_v else 1)
+        if not fragment.transformed(transform).save(filename, quality=95):
+            self._notify("error", "Не удалось сохранить фрагмент", "Проверьте папку и формат")
+        else:
+            self._notify("success", "Фрагмент сохранён", filename)
 
     def export_active_image(self):
         idx = self.last_active_view_index
-        if not (0 <= idx < MAX_VIEWS):
+        if not (0 <= idx < MAX_VIEWS) or idx in self._active_load_token_by_view:
             return
         vd = self.view_data[idx]
         scene = self.all_scenes[idx]
@@ -1742,6 +1747,7 @@ class DICOMViewer(QtWidgets.QMainWindow):
 
     def set_tool_for_visible_views(self, tool_name):
         self.toolbar.set_tool_for_visible_views(tool_name)
+        self._refresh_viewer_status()
         visible_views = self._get_current_views()
         for view in visible_views:
             view.set_tool_mode(tool_name)
@@ -1818,7 +1824,7 @@ class DICOMViewer(QtWidgets.QMainWindow):
         if not (0 <= idx < MAX_VIEWS):
             return
         vd = self.view_data[idx]
-        if not vd.file_path:
+        if not vd.file_path or idx in self._active_load_token_by_view:
             self._notify("info", "Информация пока недоступна", "Сначала откройте снимок пациента.")
             return
         current_zoom = self.all_views[idx].transform().m11() if self.all_views[idx] else 1.0
@@ -1848,6 +1854,8 @@ class DICOMViewer(QtWidgets.QMainWindow):
         self._update_adjustments()
 
     def _on_values_applied(self, brightness, contrast, negative):
+        if (self.brightness, self.contrast, self.negative_mode) == (brightness, contrast / 100., negative):
+            return
         self.brightness = brightness
         self.contrast = contrast / 100.0
         self.negative_mode = negative
@@ -1882,6 +1890,9 @@ class DICOMViewer(QtWidgets.QMainWindow):
         ):
             palette.setColor(role, QtGui.QColor(tokens[name]))
         app.setPalette(palette)
+        self._footer_theme()
+        if self.home:
+            self.home.set_theme(self.is_dark_theme)
         self.toolbar.is_dark_theme = self.is_dark_theme
         self.toolbar.update_toolbar_icons()
         self.sidebar.apply_theme(self.is_dark_theme, font_size)
@@ -1966,6 +1977,9 @@ class DICOMViewer(QtWidgets.QMainWindow):
     def closeEvent(self, event):
         if self._is_closing:
             event.accept()
+            return
+        if self.home is not None and not self._allow_discard(range(MAX_VIEWS)):
+            event.ignore()
             return
         self._is_closing = True
         self.study_drag.cancel()

@@ -35,6 +35,7 @@ from core.utils import (
     format_dicom_date,
     format_dicom_time,
 )
+from core.measurements import frame_macro, read_geometry, units_for
 from models.view_data import ViewData
 
 
@@ -222,7 +223,7 @@ def load_dicom_file(file_path, frame_index=0):
             f"Кадр {frame_index + 1} отсутствует; всего кадров: {number_of_frames}",
         )
 
-    logger.info(
+    logger.debug(
         "Открытие DICOM: %s; TransferSyntaxUID=%s; frame=%s/%s",
         file_path,
         transfer_syntax,
@@ -243,15 +244,17 @@ def load_dicom_file(file_path, frame_index=0):
     view_data.photometric_interpretation = str(
         dataset.get("PhotometricInterpretation", "MONOCHROME2")
     )
-    view_data.rescale_slope = _safe_float(dataset.get("RescaleSlope"), 1.0, file_path, "RescaleSlope")
+    transform = frame_macro(dataset, frame_index, "PixelValueTransformationSequence")
+    view_data.rescale_slope = _safe_float(transform.get("RescaleSlope"), 1.0, file_path, "RescaleSlope")
     view_data.rescale_intercept = _safe_float(
-        dataset.get("RescaleIntercept"), 0.0, file_path, "RescaleIntercept"
+        transform.get("RescaleIntercept"), 0.0, file_path, "RescaleIntercept"
     )
     view_data.number_of_frames = number_of_frames
     view_data.current_frame_index = int(frame_index)
 
-    wc_value = _first_value(dataset.get("WindowCenter"))
-    ww_value = _first_value(dataset.get("WindowWidth"))
+    frame_voi = frame_macro(dataset, frame_index, "FrameVOILUTSequence")
+    wc_value = _first_value(frame_voi.get("WindowCenter"))
+    ww_value = _first_value(frame_voi.get("WindowWidth"))
     if wc_value is None or ww_value is None:
         voi_lut_sequence = dataset.get("VOILUTSequence")
         if voi_lut_sequence:
@@ -263,10 +266,19 @@ def load_dicom_file(file_path, frame_index=0):
 
     view_data.original_window = (view_data.wc, view_data.ww)
 
-    spacing = dataset.get("PixelSpacing", dataset.get("ImagerPixelSpacing"))
-    view_data.pixel_spacing = _safe_float(spacing, 1.0, file_path, "PixelSpacing")
-    if view_data.pixel_spacing < 1e-9:
-        view_data.pixel_spacing = 1.0
+    view_data.pixel_spacing, view_data.spacing_source = read_geometry(dataset, frame_index)
+    view_data.value_unit = units_for(dataset, transform)
+    view_data.scalar_stats = (
+        view_data.photometric_interpretation in ("MONOCHROME1", "MONOCHROME2")
+        and not dataset.get("ModalityLUTSequence")
+        and view_data.rescale_slope != 0
+    )
+    pad = dataset.get("PixelPaddingValue")
+    if pad is not None:
+        try:
+            view_data.padding_range = tuple(sorted((float(pad), float(dataset.get("PixelPaddingRangeLimit", pad)))))
+        except (ValueError, TypeError, OverflowError):
+            pass
 
     specific_character_set = dataset.get("SpecificCharacterSet")
     view_data.patient_name = fix_dicom_encoding(

@@ -1,28 +1,32 @@
-# Чек‑лист публикации
+# Сборка для Windows
 
-## Перед отправкой на GitHub
+Откройте PowerShell в папке с исходным кодом. Для сборки нужен Python 3.12.
 
-- [ ] `python scripts/check_release_privacy.py` завершился успешно.
-- [ ] `python -m unittest discover -s tests -v` завершился успешно.
-- [ ] В `git status --short` нет неожиданных файлов.
-- [ ] В скриншотах и GIF видны только синтетические данные.
-- [ ] Папки `logs/`, `.venv/`, `build/` и `dist/` отсутствуют в архиве.
-- [ ] Для проекта выбрана и добавлена подходящая лицензия.
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements-build.txt
+.\.venv\Scripts\python.exe main.py
+.\.venv\Scripts\python.exe -m PyInstaller --clean --noconfirm cadence.spec
+```
 
-## Windows EXE
 
-Готовый `.exe` лучше прикреплять к **GitHub Releases**, а не коммитить в основную ветку. Так исходный репозиторий остаётся лёгким, а пользователю доступна понятная версия сборки и контрольная сумма.
+Готовый файл появится в `dist/Cadence.exe`. Чтобы собрать версию в папке, перед запуском PyInstaller выполните `$env:CADENCE_PORTABLE_DIR = '1'`. Запускайте `dist/Cadence/Cadence.exe` и оставьте каталог `_internal` рядом с ним.
 
-Перед публикацией сборки:
+При первом запуске Cadence 4.0 переносит часть настроек из версии 3.2. Дальше каждая версия хранит настройки отдельно.
 
-- проверьте запуск на чистой Windows без установленного Python;
-- откройте несжатый DICOM, JPEG‑LS и JPEG 2000;
-- проверьте встроенные Inter и Lucide‑ресурсы;
-- убедитесь, что рядом со сборкой нет тестовых исследований и логов;
-- приложите SHA‑256 контрольную сумму файла;
-- укажите версию, дату и список изменений.
+## Проверка перед публикацией
 
-## Лицензирование
+```powershell
+$env:QT_QPA_PLATFORM = 'offscreen'
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+.\.venv\Scripts\python.exe scripts/check_release_privacy.py
+```
 
-Этот пакет намеренно не выбирает лицензию за владельца проекта. До публичного распространения исходников и EXE добавьте файл `LICENSE` после проверки совместимости условий проекта и сторонних библиотек, в частности PyQt6 и PyQt6‑Fluent‑Widgets.
 
+Проверьте запуск без установленного Python, открытие DICOM, JPEG-LS и JPEG 2000, шрифт и значки. Просмотрите снимки экрана и содержимое архивов. Исключите журналы, временные файлы и исследования пациентов. Приложите программу и контрольные суммы SHA-256 к выпуску на GitHub.
+
+## Авторы и лицензии
+
+© 2026 babab0ey и участники Cadence. Программа распространяется по [GNU GPL v3](../LICENSE). Лицензии [Inter](../resources/fonts/INTER_LICENSE.txt) и [Lucide](../resources/lucide/LICENSE).
+
+При оформлении программы использовался [unslop Дамира Соколовского](https://heydamir.design/unslop), CC BY 4.0. Иллюстрация и значок созданы в ImageGen. Образцом для значка послужили иллюстрации [Anthropic Newsroom](https://www.anthropic.com/news).

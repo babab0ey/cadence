@@ -2,6 +2,7 @@ import math
 from PyQt6 import QtWidgets, QtGui, QtCore
 from PyQt6.QtCore import Qt
 from tools.tool_manager import GraphicsItemCommand
+from tools.measure_label import MeasurementLabel
 
 
 class AngleTool:
@@ -14,7 +15,7 @@ class AngleTool:
 
     def on_press(self, pos, scene, scale):
         pen_width = max(1.0, 2.0 / scale) if scale > 1e-6 else 2.0
-        pen = QtGui.QPen(Qt.GlobalColor.magenta, pen_width, Qt.PenStyle.SolidLine,
+        pen = QtGui.QPen(QtGui.QColor("#94DFE0"), pen_width, Qt.PenStyle.SolidLine,
                          Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
         if len(self.angle_points) == 0 or len(self.angle_points) == 3:
             self._cleanup_temp(scene)
@@ -39,8 +40,8 @@ class AngleTool:
                 scene.removeItem(self.angle_text)
             self.angle_line2 = scene.addLine(QtCore.QLineF(p2, p3), pen)
             self.angle_line2.setZValue(5)
-            v1 = p1 - p2
-            v2 = p3 - p2
+            v1 = self.view.physical_delta(p2, p1)
+            v2 = self.view.physical_delta(p2, p3)
             n1 = math.hypot(v1.x(), v1.y())
             n2 = math.hypot(v2.x(), v2.y())
             angle_deg = 0.0
@@ -52,12 +53,12 @@ class AngleTool:
                     angle_deg = math.degrees(math.acos(cos_angle))
                 except ValueError:
                     angle_deg = 0.0 if dot >= 0 else 180.0
-            self.angle_text = scene.addSimpleText(f"{angle_deg:.1f}°")
-            self.angle_text.setBrush(Qt.GlobalColor.darkMagenta)
-            font_size = max(8, int(10 / scale)) if scale > 1e-6 else 10
-            self.angle_text.setFont(QtGui.QFont("Arial", font_size))
-            self.angle_text.setZValue(6)
-            self.angle_text._is_measurement_text = True
+            if n1 * n2 <= 1e-9:
+                self._cleanup_temp(scene)
+                return
+            suffix = " (детектор)" if getattr(self.view.measurement_data, "spacing_source", "") == "detector" else ""
+            self.angle_text = MeasurementLabel(f" {angle_deg:.1f}°{suffix} ", scale)
+            scene.addItem(self.angle_text)
             offset_val = 10.0 / scale if scale > 1e-6 else 10.0
             try:
                 angle_rad = math.acos(cos_angle)
@@ -77,7 +78,7 @@ class AngleTool:
         if not scene:
             return
         pen_width = max(1.0, 2.0 / scale) if scale > 1e-6 else 2.0
-        pen = QtGui.QPen(Qt.GlobalColor.magenta, pen_width, Qt.PenStyle.SolidLine,
+        pen = QtGui.QPen(QtGui.QColor("#94DFE0"), pen_width, Qt.PenStyle.SolidLine,
                          Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
         if len(self.angle_points) == 1:
             p1 = self.angle_points[0]
@@ -114,7 +115,7 @@ class AngleTool:
     def on_release(self, pos, scene, scale):
         if len(self.angle_points) == 3:
             pen_width = max(1.0, 2.0 / scale) if scale > 1e-6 else 2.0
-            pen = QtGui.QPen(Qt.GlobalColor.magenta, pen_width, Qt.PenStyle.SolidLine,
+            pen = QtGui.QPen(QtGui.QColor("#94DFE0"), pen_width, Qt.PenStyle.SolidLine,
                              Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
             if self.angle_line1:
                 self.angle_line1.setPen(pen)

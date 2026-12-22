@@ -7,7 +7,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from PyQt6 import QtCore, QtGui, QtWidgets
 
 from core.logging_config import get_logger, install_exception_hooks, setup_logging
-from resources.design_tokens import GEOMETRY, build_stylesheet, register_inter_font
+from resources.design_tokens import GEOMETRY, register_inter_font
 from ui.main_window import DICOMViewer
 
 
@@ -31,11 +31,13 @@ def main():
     app.setApplicationDisplayName("Cadence")
     app.setApplicationName("Cadence")
     app.setOrganizationName("Cadence")
-    settings = QtCore.QSettings()
+    settings = QtCore.QSettings("Cadence", "Cadence4")
     if not settings.allKeys():
-        legacy = QtCore.QSettings("Anthropic-Inspired", "Claude DICOM Viewer")
+        legacy = QtCore.QSettings("Cadence", "Cadence")
         for key in legacy.allKeys():
-            if key.split("/", 1)[0] in {"appearance", "viewer", "controls", "annotations", "files", "window", "sidebar", "view"}:
+            if key.split("/", 1)[0] in {"appearance", "viewer", "controls", "annotations", "files"}:
+                if key == "appearance/font_size" and legacy.value(key, 15, type=int) == 15:
+                    continue
                 settings.setValue(key, legacy.value(key))
         settings.sync()
     icon = application_icon()
@@ -48,7 +50,7 @@ def main():
             import ctypes
 
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(
-                "Cadence.DICOMViewer.3"
+                "Cadence.DICOMViewer.4"
             )
         except (AttributeError, OSError):
             logger.debug("Не удалось установить Windows AppUserModelID", exc_info=True)
@@ -63,11 +65,13 @@ def main():
     font.setHintingPreference(QtGui.QFont.HintingPreference.PreferDefaultHinting)
     font.setStyleStrategy(QtGui.QFont.StyleStrategy.PreferAntialias)
     app.setFont(font)
-    app.setStyleSheet(build_stylesheet(False))
-
     window = DICOMViewer(settings)
     window.setWindowIcon(icon)
-    window.show()
+    window.show_home()
+    if window.screen().availableGeometry().width() <= 1366:
+        window.showMaximized()
+    else:
+        window.show()
     if len(sys.argv) > 1:
         paths = [os.path.abspath(arg) for arg in sys.argv[1:] if os.path.exists(arg)]
         if paths:

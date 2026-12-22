@@ -90,11 +90,16 @@ class DicomInfoDialog(ViewerDialog):
         close_button = self.add_footer_button("Закрыть", self.accept, "secondary")
         close_button.setToolTip("Закрыть окно информации")
         self.copy_report_button = self.add_footer_button(
-            "Копировать для отчёта", self.copy_report, "secondary", "copy"
+            "Копировать для отчёта", self.copy_report, "primary", "copy"
         )
         self.copy_report_button.setToolTip("Копировать данные от пациента до учреждения")
         self.copy_all_button = self.add_footer_button("Копировать всё", self.copy_all, "primary", "copy")
-        self.copy_report_button.setDefault(True)
+        def select_tab(index):
+            self.copy_report_button.setVisible(index == 0)
+            self.copy_all_button.setVisible(index == 1)
+            (self.copy_all_button if index else self.copy_report_button).setDefault(True)
+        tabs.currentChanged.connect(select_tab)
+        select_tab(0)
         self.report_text_edit.setFocus()
 
     @staticmethod
@@ -118,7 +123,9 @@ class DicomInfoDialog(ViewerDialog):
                 ("Описание серии", vd.series_description or "—"),
                 ("Имя файла", os.path.basename(vd.file_path or "—")),
                 ("Количество кадров", vd.number_of_frames),
-                ("Размер пикселя", f"{vd.pixel_spacing:.4f} мм"),
+                ("Шаг по строкам × столбцам",
+                 (f"{vd.pixel_spacing[0]:g} × {vd.pixel_spacing[1]:g} мм" +
+                  (" (детектор)" if vd.spacing_source == "detector" else "")) if vd.pixel_spacing else "Не указан"),
                 ("Яркость / Контраст", f"{brightness} / {contrast:.2f}"),
                 ("Масштаб", f"{zoom:.2f}×"),
                 ("Негатив", "Включён" if negative else "Выключен"),
@@ -184,12 +191,12 @@ class DicomInfoDialog(ViewerDialog):
     def copy_report(self):
         QtWidgets.QApplication.clipboard().setText(self._report_text)
         self.copy_report_button.setText("Скопировано")
-        self.copy_report_button.setIcon(make_icon("check", theme_tokens(self.dark)["text_primary"], 18))
+        self.copy_report_button.setIcon(make_icon("check", theme_tokens(self.dark)["text_on_accent"], 18))
         QtCore.QTimer.singleShot(800, self._restore_copy_report)
 
     def _restore_copy_report(self):
         self.copy_report_button.setText("Копировать для отчёта")
-        self.copy_report_button.setIcon(make_icon("copy", theme_tokens(self.dark)["text_primary"], 18))
+        self.copy_report_button.setIcon(make_icon("copy", theme_tokens(self.dark)["text_on_accent"], 18))
 
     def copy_all(self):
         QtWidgets.QApplication.clipboard().setText(self._plain_text)

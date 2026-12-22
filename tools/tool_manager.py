@@ -56,6 +56,8 @@ class ToolManager:
 
     @classmethod
     def cursor_for_tool(cls, mode):
+        if mode == "pan":
+            return Qt.CursorShape.OpenHandCursor
         if mode in cls.DRAW_TOOLS:
             return Qt.CursorShape.CrossCursor
         return Qt.CursorShape.ArrowCursor

@@ -13,6 +13,7 @@ a = Analysis(
     binaries=[],
     datas=decoder_metadata + [
         ("resources/cadence.png", "resources"),
+        ("resources/morning.png", "resources"),
         ("resources/cadence.ico", "resources"),
         ("resources/fonts", "resources/fonts"),
         ("resources/lucide", "resources/lucide"),

@@ -135,8 +135,11 @@ class ViewportStateOverlay(QtWidgets.QWidget):
     def _fit_empty_actions(self):
         if not self._details:
             room_for_buttons = self.width() >= 360 and self.height() >= 192
+            compact = self.width() < 470
+            self.open_button.setText("Папка" if compact else "Открыть папку")
+            self.open_file_button.setText("Файл" if compact else "Открыть файл")
             self.open_button.setVisible(room_for_buttons)
-            self.open_file_button.setVisible(room_for_buttons)
+            self.open_file_button.setVisible(self.width() >= self.open_file_button.sizeHint().width() + 32 and self.height() >= 180)
             self.icon.setVisible(self.height() >= 150)
             self.message.setVisible(self.height() >= 115)
 
@@ -190,7 +193,8 @@ class InteractiveGraphicsView(QtWidgets.QGraphicsView):
         self._note_tool = NoteTool(self)
 
         self.image_array_ref = None
-        self.pixel_spacing = 1.0
+        self.pixel_spacing = None
+        self.measurement_data = None
         self.pixmap_item_ref = None
         self._is_panning = False
         self._pan_button = Qt.MouseButton.NoButton
@@ -318,6 +322,9 @@ class InteractiveGraphicsView(QtWidgets.QGraphicsView):
             item.setPos(0, 0)
             item.setTransform(base * new_transform)
             item._annotation_registered = True
+            if item in self.measurement_items:
+                from tools.measure_label import upright
+                upright(item, self.pixmap_item_ref)
         self._annotation_transform = new_transform
 
     def detach_annotations(self):
@@ -396,6 +403,7 @@ class InteractiveGraphicsView(QtWidgets.QGraphicsView):
     def scale(self, sx, sy):
         self.auto_fit = False
         super().scale(sx, sy)
+        self._position_image_label()
 
     def _fit_after_resize(self):
         if self.auto_fit:
@@ -406,6 +414,7 @@ class InteractiveGraphicsView(QtWidgets.QGraphicsView):
         if item is not None and item.scene() is self.scene():
             self.auto_fit = True
             self.fitInView(item.sceneBoundingRect(), Qt.AspectRatioMode.KeepAspectRatio)
+            self._position_image_label()
 
     def set_image_label(self, label):
         self._image_label = label
@@ -416,10 +425,22 @@ class InteractiveGraphicsView(QtWidgets.QGraphicsView):
         if not self._image_label or self._state_overlay.isVisible():
             self.image_tag.hide()
             return
-        max_width = max(52, min(224, self.viewport().width() - 24))
-        self.image_tag.setText(
-            self.image_tag.fontMetrics().elidedText(self._image_label, Qt.TextElideMode.ElideMiddle, max_width - 20)
-        )
+        max_width = min(224, self.viewport().width()-24)
+        if self.pixmap_item_ref:
+            # Keep filenames in the unused margin, never on image pixels.
+            image = self.mapFromScene(self.pixmap_item_ref.sceneBoundingRect()).boundingRect()
+            if image.top() < self.image_tag.fontMetrics().height() + 26:
+                max_width = min(max_width, image.left() - 14)
+        if max_width < 38:
+            self.image_tag.hide()
+            return
+        text = self._image_label
+        if self.image_tag.fontMetrics().horizontalAdvance(text) > max_width - 22:
+            number, _, name = text.partition("   ·   ")
+            text = number + "   " + name if name else number
+            if self.image_tag.fontMetrics().horizontalAdvance(text) > max_width - 22:
+                text = number
+        self.image_tag.setText(text)
         self.image_tag.adjustSize()
         self.image_tag.move(8, 8)
         self.image_tag.show()
@@ -461,6 +482,7 @@ class InteractiveGraphicsView(QtWidgets.QGraphicsView):
         self._frame_label.setText(f"Кадр {frame_index + 1} / {self._frame_count}")
 
     def _on_frame_slider_changed(self, frame_index):
+        self.viewClicked.emit(self)
         self._update_frame_label(frame_index)
         self._previous_frame_button.setEnabled(frame_index > 0)
         self._next_frame_button.setEnabled(frame_index < self._frame_count - 1)
@@ -633,6 +655,7 @@ class InteractiveGraphicsView(QtWidgets.QGraphicsView):
 
         wants_pan = (
             event.button() == Qt.MouseButton.MiddleButton
+            or (self.tool_mode == "pan" and event.button() == Qt.MouseButton.LeftButton)
             or (
                 event.button() == Qt.MouseButton.LeftButton
                 and bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier)
@@ -704,6 +727,7 @@ class InteractiveGraphicsView(QtWidgets.QGraphicsView):
             h_bar.setValue(h_bar.value() - delta.x())
             v_bar.setValue(v_bar.value() - delta.y())
             self._pan_start_pos = mouse_pos
+            self._position_image_label()
             event.accept()
             return
 
@@ -849,7 +873,7 @@ class InteractiveGraphicsView(QtWidgets.QGraphicsView):
                 note_font = QtGui.QFont("Arial", max(10, int(12 / scale)), QtGui.QFont.Weight.Bold)
                 item.setFont(note_font)
                 continue
-            if isinstance(item, (QtWidgets.QGraphicsLineItem, QtWidgets.QGraphicsPathItem, QtWidgets.QGraphicsRectItem)):
+            if isinstance(item, (QtWidgets.QGraphicsLineItem, QtWidgets.QGraphicsPathItem, QtWidgets.QGraphicsRectItem, QtWidgets.QGraphicsEllipseItem)):
                 try:
                     pen = item.pen()
                     pen.setWidthF(pen_width)
@@ -863,11 +887,24 @@ class InteractiveGraphicsView(QtWidgets.QGraphicsView):
             elif isinstance(item, QtWidgets.QGraphicsSimpleTextItem):
                 is_measurement = hasattr(item, '_is_measurement_text') and item._is_measurement_text
                 if is_measurement:
-                    item.setFont(font)
+                    item.setFont(QtGui.QFont("Segoe UI", max(1, round(11 / scale)), QtGui.QFont.Weight.DemiBold))
 
-    def set_image_data(self, adjusted_array, pixel_spacing, pixmap_item):
+    def source_point(self, pos):
+        # The orientation transform excludes the temporary reduced preview scale.
+        return self._annotation_transform.inverted()[0].map(pos)
+
+    def physical_delta(self, start, end):
+        from core.measurements import physical_vector
+        d = self.source_point(end) - self.source_point(start)
+        x, y = physical_vector(d.x(), d.y(), self.pixel_spacing)
+        return QtCore.QPointF(x, y)
+
+    def set_image_data(self, adjusted_array, pixel_spacing, pixmap_item, data=None):
         self.image_array_ref = adjusted_array
-        self.pixel_spacing = pixel_spacing if pixel_spacing is not None and pixel_spacing > 1e-9 else 1.0
+        self.measurement_data = data
+        self.pixel_spacing = data.pixel_spacing if data is not None else (
+            (pixel_spacing, pixel_spacing) if isinstance(pixel_spacing, (float, int)) and pixel_spacing > 0 else None
+        )
         self.pixmap_item_ref = pixmap_item
         if pixmap_item is not None:
             self._state_overlay.hide()
@@ -881,7 +918,8 @@ class InteractiveGraphicsView(QtWidgets.QGraphicsView):
             except Exception:
                 pass
         self.image_array_ref = None
-        self.pixel_spacing = 1.0
+        self.pixel_spacing = None
+        self.measurement_data = None
         self.pixmap_item_ref = None
         self._annotation_transform = QtGui.QTransform()
         self.set_frame_navigation(0, 1)

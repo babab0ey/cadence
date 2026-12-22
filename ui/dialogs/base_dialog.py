@@ -66,6 +66,13 @@ class ViewerDialog(QtWidgets.QDialog):
         self.footer_layout.addStretch(1)
         surface_layout.addWidget(self.footer)
 
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton and event.position().y() < self.content.y():
+            if self.windowHandle() and self.windowHandle().startSystemMove():
+                event.accept()
+                return
+        super().mousePressEvent(event)
+
     def showEvent(self, event):
         area = self.screen().availableGeometry().adjusted(12, 12, -12, -12)
         self.resize(self.size().boundedTo(area.size()))

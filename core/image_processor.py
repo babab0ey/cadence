@@ -72,7 +72,7 @@ def apply_window_level(
         np.subtract(chunk, lower_bound, out=chunk)
         np.multiply(chunk, scale, out=chunk)
         np.clip(chunk, 0.0, 255.0, out=chunk)
-        output[row_slice] = chunk.astype(np.uint8)
+        output[row_slice] = chunk
         del chunk
 
     if photometric_interpretation == "MONOCHROME1":
@@ -105,7 +105,7 @@ def normalize_image(
             np.subtract(chunk, offset, out=chunk)
             np.multiply(chunk, scale, out=chunk)
             np.clip(chunk, 0.0, 255.0, out=chunk)
-            output[row_slice] = chunk.astype(np.uint8)
+            output[row_slice] = chunk
             del chunk
 
     if photometric_interpretation == "MONOCHROME1":
@@ -159,6 +159,10 @@ def apply_rescale_window(
         lower_value = np.float32(lower)
         slope_value = np.float32(slope)
         intercept_value = np.float32(intercept)
+        # Ordinary integral samples with bounded coefficients cannot produce NaN
+        # or infinity. Skip three full-size masks on this hot path.
+        finite_path = (arr.dtype.kind in "iu" and arr.itemsize <= 4 and
+                       max(abs(slope), abs(intercept), abs(lower), abs(float(scale))) < 1e12)
         for row_slice in _iter_row_slices(arr, chunk_rows):
             chunk = np.array(arr[row_slice], dtype=np.float32, copy=True)
             if slope != 1.0:
@@ -167,9 +171,10 @@ def apply_rescale_window(
                 np.add(chunk, intercept_value, out=chunk)
             np.subtract(chunk, lower_value, out=chunk)
             np.multiply(chunk, scale, out=chunk)
-            np.nan_to_num(chunk, copy=False, nan=0.0, posinf=255.0, neginf=0.0)
+            if not finite_path:
+                np.nan_to_num(chunk, copy=False, nan=0.0, posinf=255.0, neginf=0.0)
             np.clip(chunk, 0.0, 255.0, out=chunk)
-            output[row_slice] = chunk.astype(np.uint8)
+            output[row_slice] = chunk
             del chunk
 
     if photometric_interpretation == "MONOCHROME1":

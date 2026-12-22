@@ -11,17 +11,19 @@ from tools.tool_manager import ToolManager
 
 PERMANENT_PRIMARY_ORDER = ("info", "open_folder", "adjustments", "zoom", "focus")
 _PRIMARY = {
-    "info": ("info", "Пациент", "Информация о пациенте", "Ctrl+I"),
+    "info": ("user-round", "Пациент", "Информация о пациенте", "Ctrl+I"),
     "open_folder": ("folder-open", "Открыть папку", "Открыть папку с исследованием", "Ctrl+Shift+O"),
-    "adjustments": ("contrast", "Тон", "Яркость, контраст и негатив", ""),
+    "adjustments": ("contrast", "Яркость", "Яркость, контраст и негатив", ""),
     "zoom": ("zoom-in", "", "Изменить масштаб", ""),
     "focus": ("maximize-2", "", "Во весь экран", "F11"),
 }
 _TOOLS = (
     (ToolManager.TOOL_NONE, "mouse-pointer-2", "Курсор", "Esc"),
+    ("pan", "move", "Сдвиг", "Alt+M"),
     (ToolManager.TOOL_RULER, "ruler", "Линейка", "Alt+R"),
     (ToolManager.TOOL_ANGLE, "drafting-compass", "Угол", "Alt+A"),
-    (ToolManager.TOOL_ROI, "scan", "Область интереса", "Alt+O"),
+    (ToolManager.TOOL_ROI, "scan", "Прямоугольная область", "Alt+O"),
+    (ToolManager.TOOL_ROI_ELLIPSE, "ellipse-roi", "Эллипс", "Alt+E"),
     (ToolManager.TOOL_PEN, "pen-line", "Перо", "Alt+P"),
     (ToolManager.TOOL_NOTE, "notebook-pen", "Заметка", "Alt+N"),
 )
@@ -29,17 +31,19 @@ _COMMANDS = {
     "open_file": ("file-plus-2", "Открыть файл", "Ctrl+O"),
     "copy": ("copy", "Копировать снимок", ""),
     "copy_all": ("copy-grid", "Копировать все снимки с экрана", "Ctrl+Shift+C"),
+    "export_roi": ("download", "Сохранить фрагмент последней области", ""),
     "export": ("save", "Сохранить снимок", "Ctrl+S"),
     "settings": ("settings", "Настройки", "Ctrl+,"),
     "undo": ("undo-2", "Отменить", "Ctrl+Z"),
     "redo": ("redo-2", "Повторить", "Ctrl+Y"),
-    "rotate": ("rotate-cw", "Повернуть на 90°", "Ctrl+R"),
+    "rotate": ("rotate-cw", "Повернуть все на 90°", "Ctrl+R"),
     "flip_h": ("flip-horizontal-2", "Отразить по горизонтали", "Ctrl+H"),
     "flip_v": ("flip-vertical-2", "Отразить по вертикали", "Ctrl+Shift+V"),
-    "zoom_in": ("zoom-in", "Увеличить", "Ctrl++"),
-    "zoom_out": ("zoom-out", "Уменьшить", "Ctrl+-"),
-    "reset_view": ("maximize", "Вписать в окно", "Ctrl+0"),
-    "clear_drawings": ("eraser", "Стереть все пометки", ""),
+    "actual_size": ("scan", "Выбранный снимок 1:1", "Ctrl+1"),
+    "zoom_in": ("zoom-in", "Увеличить все", "Ctrl++"),
+    "zoom_out": ("zoom-out", "Уменьшить все", "Ctrl+-"),
+    "reset_view": ("maximize", "Сбросить масштаб и поворот всех снимков", "Ctrl+0"),
+    "clear_drawings": ("eraser", "Стереть пометки на всех снимках", ""),
     "clear_active": ("x", "Освободить активное окно", ""),
     "clear_all": ("trash-2", "Закрыть исследование", ""),
     "toggle_theme": ("moon", "Сменить тему", ""),
@@ -71,13 +75,15 @@ class TopToolbar(QtWidgets.QToolBar):
         self.addWidget(surface)
         self._layout = QtWidgets.QHBoxLayout(surface)
         self._layout.setContentsMargins(12, 4, 12, 4)
-        self._layout.setSpacing(4)
+        self._layout.setSpacing(5)
+        surface.setSizePolicy(QtWidgets.QSizePolicy.Policy.Ignored, QtWidgets.QSizePolicy.Policy.Preferred)
+        self._layout.setSizeConstraint(QtWidgets.QLayout.SizeConstraint.SetNoConstraint)
         self._commands = {}
         self._shortcuts = []
 
         for key in PERMANENT_PRIMARY_ORDER:
             icon, caption, label, keys = _PRIMARY[key]
-            button = self._button(icon, self._tooltip(label, keys), caption, primary=key == "open_folder")
+            button = self._button(icon, self._tooltip(label, keys), caption, primary=False)
             button.setObjectName(f"primaryAction_{key}")
             self._primary_buttons[key] = button
             handler = self._show_zoom_menu if key == "zoom" else lambda _checked=False, name=key: self.actionTriggered.emit(name)
@@ -94,6 +100,13 @@ class TopToolbar(QtWidgets.QToolBar):
                 self.window().addAction(action)
 
         self._separator()
+        self.segment = QtWidgets.QFrame()
+        self.segment.setObjectName("layouts")
+        self.segment_layout = QtWidgets.QHBoxLayout(self.segment)
+        self.segment_layout.setContentsMargins(3, 3, 3, 3)
+        self.segment_layout.setSpacing(1)
+        self._layout.addWidget(self.segment)
+        self.mode_buttons = []
         self.mode_group = QtGui.QActionGroup(self)
         self.mode_actions = []
         for index, (icon, label) in enumerate((
@@ -107,12 +120,16 @@ class TopToolbar(QtWidgets.QToolBar):
             action.triggered.connect(lambda _checked=False, i=index: self.modeChanged.emit(i))
             self.mode_group.addAction(action)
             self.mode_actions.append(action)
-            self._view_button(action, icon, label)
+            b = self._view_button(action, icon, label, str(1 << index))
+            b.setAccessibleName(label)
+            self.mode_buttons.append(b)
+            self.segment_layout.addWidget(b)
         self.set_current_mode(0)
 
         self._separator()
         self.tool_group = QtGui.QActionGroup(self)
         self.tool_actions = {}
+        self.tool_buttons = {}
         for tool, icon, label, keys in _TOOLS:
             action = self._action(icon, label)
             action.setData(tool)
@@ -124,12 +141,14 @@ class TopToolbar(QtWidgets.QToolBar):
             self.tool_group.addAction(action)
             self.tool_actions[tool] = action
             button = self._view_button(action, icon, self._tooltip(label, keys))
-            if tool in (ToolManager.TOOL_ANGLE, ToolManager.TOOL_ROI, ToolManager.TOOL_PEN, ToolManager.TOOL_NOTE):
+            self.tool_buttons[tool] = button
+            if tool in ("pan", ToolManager.TOOL_ROI_ELLIPSE, ToolManager.TOOL_ANGLE, ToolManager.TOOL_ROI, ToolManager.TOOL_PEN, ToolManager.TOOL_NOTE):
                 self._wide_buttons.append(button)
         self.set_tool_for_visible_views(ToolManager.TOOL_NONE)
 
-        self.tools_button = self._button("drafting-compass", "Измерения и пометки", "Инструменты")
+        self.tools_button = self._button("pen-line", "Измерения и пометки", "Инструменты")
         self.tools_button.clicked.connect(self._show_tools_menu)
+        self.undo_button = self._view_button(self._commands["undo"], "undo-2", "Отменить пометку · Ctrl+Z")
         self._layout.addStretch(1)
 
         captions = {"copy_all": "Копировать все", "copy": "Копировать", "settings": ""}
@@ -147,6 +166,7 @@ class TopToolbar(QtWidgets.QToolBar):
         self.more_button = self._button("ellipsis", "Файлы, преобразования и справка")
         self.more_button.setObjectName("moreButton")
         self.more_button.clicked.connect(self._show_more_menu)
+        self._copy_button.setProperty("buttonStyle", "primary")
         self.update_toolbar_icons()
         self._update_responsive_state()
 
@@ -176,6 +196,8 @@ class TopToolbar(QtWidgets.QToolBar):
         button = self._button(icon, tooltip, caption)
         button.setCheckable(action.isCheckable())
         button.clicked.connect(action.trigger)
+        if action.isCheckable():
+            button.clicked.connect(lambda: button.setChecked(action.isChecked()))
         action.toggled.connect(button.setChecked)
         return button
 
@@ -187,9 +209,7 @@ class TopToolbar(QtWidgets.QToolBar):
     def _separator(self):
         separator = QtWidgets.QFrame(self)
         separator.setObjectName("toolbarSeparator")
-        self._layout.addSpacing(4)
         self._layout.addWidget(separator)
-        self._layout.addSpacing(4)
 
     def _menu(self, anchor):
         menu = QtWidgets.QMenu(self)
@@ -204,11 +224,12 @@ class TopToolbar(QtWidgets.QToolBar):
     def _show_zoom_menu(self):
         anchor = self._primary_buttons["zoom"]
         menu = self._menu(anchor)
-        for key in ("zoom_in", "zoom_out", "reset_view"):
+        for key in ("actual_size", "zoom_in", "zoom_out", "reset_view"):
             menu.addAction(self._commands[key])
         self._popup(menu, anchor)
 
     def _show_tools_menu(self):
+        self.tools_button.setChecked(self.selected_tool() != ToolManager.TOOL_NONE)
         menu = self._menu(self.tools_button)
         for action in self.tool_actions.values():
             menu.addAction(action)
@@ -216,19 +237,23 @@ class TopToolbar(QtWidgets.QToolBar):
 
     def _show_more_menu(self):
         menu = self._menu(self.more_button)
-        for group in (
-            ("open_file", "copy_all", "copy", "export"),
-            ("undo", "redo", "rotate", "flip_h", "flip_v"),
-            ("clear_drawings", "clear_active", "clear_all"),
-            ("toggle_theme", "help"),
-        ):
-            if not menu.isEmpty():
-                menu.addSeparator()
-            for key in group:
-                menu.addAction(self._commands[key])
+        for key in ("open_file", "export", "export_roi"):
+            menu.addAction(self._commands[key])
+        menu.addSeparator()
+        for key in ("undo", "redo", "rotate"):
+            menu.addAction(self._commands[key])
+        flips = menu.addMenu("Отразить снимки")
+        for key in ("flip_h", "flip_v"):
+            flips.addAction(self._commands[key])
         presets = menu.addMenu("Предустановки окна DICOM")
         for index, name in enumerate(DICOM_PRESETS):
             presets.addAction(name, lambda i=index: self.presetChanged.emit(i))
+        menu.addSeparator()
+        for key in ("toggle_theme", "help"):
+            menu.addAction(self._commands[key])
+        clear = menu.addMenu("Очистить или закрыть")
+        for key in ("clear_drawings", "clear_active", "clear_all"):
+            clear.addAction(self._commands[key])
         self._popup(menu, self.more_button)
 
     def resizeEvent(self, event):
@@ -238,26 +263,52 @@ class TopToolbar(QtWidgets.QToolBar):
     def _update_responsive_state(self):
         if not hasattr(self, "tools_button"):
             return
-        compact = self.width() < 1100
-        if self._compact != compact:
-            self._compact = compact
-            self._primary_buttons["open_folder"].setText("Папка" if compact else "Открыть папку")
-            self._set_button_caption(self.tools_button, "" if compact else "Инструменты")
-            self._set_button_caption(self._copy_button, "" if compact else "Копировать")
-        copy_all_compact = self.width() < 1160
-        if self._copy_all_compact != copy_all_compact:
-            self._copy_all_compact = copy_all_compact
-            self._set_button_caption(self._copy_all_button, "" if copy_all_compact else "Копировать все")
-        for button in (*self._primary_buttons.values(), self.tools_button, self._copy_button, self._copy_all_button):
-            if button.text():
-                required = button.fontMetrics().horizontalAdvance(button.text()) + 52
-                button.setMinimumWidth(required)
-            else:
-                button.setMinimumWidth(40)
-        wide = self.width() >= (1480 if self.fontMetrics().height() >= 21 else 1360)
+        # Lay out from actual text metrics. The two copy actions keep their
+        # labels before the less frequent tools on small, scaled displays.
+        w = self.width()
+        size = self.fontMetrics().height()
+        wide = w >= (1540 if size >= 21 else 1410)
+        self._compact = not wide
+        pad = 3 if w < 1100 else 5
+        self._layout.setSpacing(pad)
+        self._layout.setContentsMargins(pad+3, 4, pad+3, 4)
         for button in self._wide_buttons:
             button.setVisible(wide)
         self.tools_button.setVisible(not wide)
+        ruler = self.tool_buttons[ToolManager.TOOL_RULER]
+        pointer = self.tool_buttons[ToolManager.TOOL_NONE]
+        for button in (ruler, pointer, self.undo_button):
+            button.show()
+
+        def caption(button, label):
+            if button.text() != label:
+                self._set_button_caption(button, label)
+            button.setFixedWidth(button.fontMetrics().horizontalAdvance(label) + 41 if label else 42)
+
+        info, folder, tone, zoom, focus = self._primary_buttons.values()
+        caption(info, "Пациент")
+        caption(folder, "Открыть папку")
+        caption(tone, "Яркость")
+        caption(self._copy_all_button, "Копировать все")
+        caption(self._copy_button, "Копировать")
+        caption(self.tools_button, "Инструменты")
+        for i, button in enumerate(self.mode_buttons):
+            caption(button, str(1 << i))
+        self.segment.setFixedWidth(sum(b.width() for b in self.mode_buttons) + 10)
+
+        def required():
+            return self._layout.minimumSize().width() + 6
+
+        for button, label in ((folder, "Папка"), (ruler, None), (self.undo_button, None),
+                              (self.tools_button, "Пометки"), (tone, ""), (self.tools_button, ""), (self._copy_all_button, "Все вместе"), (folder, ""),
+                              (pointer, None), (info, ""), (self._copy_all_button, ""),
+                              (self._copy_button, "")):
+            if required() <= w:
+                break
+            if label is None:
+                button.hide()
+            else:
+                caption(button, label)
 
     @staticmethod
     def _set_button_caption(button, caption):
@@ -273,6 +324,11 @@ class TopToolbar(QtWidgets.QToolBar):
 
     def set_tool_for_visible_views(self, tool_name):
         self.tool_actions.get(tool_name, self.tool_actions[ToolManager.TOOL_NONE]).setChecked(True)
+        if hasattr(self, "tools_button"):
+            self.tools_button.setCheckable(tool_name != ToolManager.TOOL_NONE)
+            self.tools_button.setChecked(tool_name != ToolManager.TOOL_NONE)
+            self.tools_button.setIcon(self.tool_actions[tool_name].icon() if tool_name != ToolManager.TOOL_NONE
+                                      else make_icon("pen-line", theme_tokens(self.is_dark_theme)["text_primary"], 18))
 
     def selected_tool(self):
         action = self.tool_group.checkedAction()
@@ -281,5 +337,6 @@ class TopToolbar(QtWidgets.QToolBar):
     def update_toolbar_icons(self):
         tokens = theme_tokens(self.is_dark_theme)
         for target, name, primary in self._icon_targets:
-            color = tokens["text_on_accent"] if primary else tokens["text_primary"]
+            color = tokens["text_on_accent"] if primary or target is self._copy_button else tokens["text_primary"]
             target.setIcon(make_icon(name, color, 18))
+        self._update_responsive_state()

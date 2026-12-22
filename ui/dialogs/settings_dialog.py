@@ -108,7 +108,7 @@ class SettingsDialog(ViewerDialog):
         self.note_color_button = QtWidgets.QPushButton()
         self.note_color_button.clicked.connect(self._pick_color)
         self._update_color_button()
-        notes.add_row("Цвет пометок", "Линии, перо и заметки", self.note_color_button)
+        notes.add_row("Цвет текста", "Новые заметки на снимках", self.note_color_button)
         log_button = QtWidgets.QPushButton("Открыть журнал")
         log_button.clicked.connect(self._open_log)
         notes.add_row("Журнал Cadence", "Подробности ошибок загрузки", log_button)
@@ -184,3 +184,4 @@ class SettingsDialog(ViewerDialog):
         )
         self.settingsChanged.emit(self.app_config)
         self.accept()
+
