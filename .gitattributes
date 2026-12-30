@@ -1,0 +1,4 @@
+# The runtime checks these files byte for byte before loading ONNX.
+cadence_ai/models/frozen.json -text
+cadence_ai/candidate.json -text
+cadence_ai/mammo/models/config.json -text

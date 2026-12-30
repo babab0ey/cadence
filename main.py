@@ -7,7 +7,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from PyQt6 import QtCore, QtGui, QtWidgets
 
 from core.logging_config import get_logger, install_exception_hooks, setup_logging
-from resources.design_tokens import GEOMETRY, register_inter_font
+from resources.design_tokens import install_viewer_font
 from ui.main_window import DICOMViewer
 
 
@@ -59,12 +59,7 @@ def main():
     # generated from resources/design_tokens.py.
     app.setStyle("Fusion")
 
-    chosen_family = register_inter_font()
-    font = QtGui.QFont(chosen_family)
-    font.setPixelSize(GEOMETRY["font_base"])
-    font.setHintingPreference(QtGui.QFont.HintingPreference.PreferDefaultHinting)
-    font.setStyleStrategy(QtGui.QFont.StyleStrategy.PreferAntialias)
-    app.setFont(font)
+    install_viewer_font()
     window = DICOMViewer(settings)
     window.setWindowIcon(icon)
     window.show_home()
@@ -84,4 +79,17 @@ def main():
 
 
 if __name__ == "__main__":
+    if len(sys.argv) == 3 and sys.argv[1] == "--self-test-ai":
+        import json
+        try:
+            from cadence_ai.selftest import run
+            result = run(n=4)
+            from cadence_ai.mammo.selftest import run as run_mammo
+            result["mammo"] = run_mammo()
+            result["passed"] = result["passed"] and result["mammo"]["passed"]
+        except Exception as exc:
+            result = {"passed": False, "error": str(exc)}
+        with Path(sys.argv[2]).open("x", encoding="utf-8") as output:
+            json.dump(result, output, ensure_ascii=False, indent=2)
+        sys.exit(0 if result["passed"] else 1)
     main()

@@ -18,9 +18,9 @@ from core.image_loader import (
 )
 from core.errors import ViewerError, wrap_unexpected_error
 from core.logging_config import get_log_file, get_logger
-from core.tasks import FileLoadTask, StudyScanTask
+from core.tasks import FileLoadTask, StudyScanTask, SortedStudyFiles
 from models.view_data import ViewData
-from resources.design_tokens import GEOMETRY, build_stylesheet, theme_tokens
+from resources.design_tokens import GEOMETRY, build_stylesheet, theme_tokens, install_viewer_font
 from resources.icons import make_icon
 from tools.tool_manager import ToolManager
 from ui.viewport import InteractiveGraphicsView
@@ -41,6 +41,7 @@ class DICOMViewer(StudyWorkflow, QtWidgets.QMainWindow):
     WINDOW_TITLE = "Просмотр снимков"
 
     def __init__(self, settings=None):
+        install_viewer_font()
         super().__init__()
         self.setWindowTitle(self.WINDOW_TITLE)
         display = self.screen().availableGeometry()
@@ -355,6 +356,7 @@ class DICOMViewer(StudyWorkflow, QtWidgets.QMainWindow):
         if action_name == "clear_active" and not self._allow_discard([self.last_active_view_index]):
             return
         mapping = {
+            "cxr": self._open_cxr,
             "open_file": self.open_file_for_active_view,
             "open_folder": self.open_folder,
             "clear_active": self.clear_active_view_data,
@@ -457,7 +459,8 @@ class DICOMViewer(StudyWorkflow, QtWidgets.QMainWindow):
         self.settings.setValue("window/geometry", geometry)
         self.sidebar.remember_current_width()
         self.settings.setValue("sidebar/width", self.sidebar.expanded_width)
-        self.settings.setValue("sidebar/collapsed", self.sidebar.is_collapsed)
+        auto_folded = hasattr(self, "cxr_dock") and self.cxr_dock.restore_sidebar
+        self.settings.setValue("sidebar/collapsed", self.sidebar.is_collapsed and not auto_folded)
         self.settings.setValue("view/layout_mode", self.current_mode_index)
         self.settings.sync()
 
@@ -598,6 +601,8 @@ class DICOMViewer(StudyWorkflow, QtWidgets.QMainWindow):
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
+        if hasattr(self, "cxr_dock") and self.cxr_dock.isVisible():
+            self.cxr_dock.adapt_width()
         if hasattr(self, "toolbar"):
             self._refresh_viewer_status()
 
@@ -869,6 +874,17 @@ class DICOMViewer(StudyWorkflow, QtWidgets.QMainWindow):
         self._update_single_view_display(source_view_idx)
         self.sidebar.update_sidebar()
 
+    def _open_cxr(self):
+        if not hasattr(self, "cxr_dock"):
+            from ui.cxr_review import Review, request_consent
+            if not request_consent(self):
+                return
+            self.cxr_dock = Review(self)
+            self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.cxr_dock)
+        self.cxr_dock.show()
+        self.cxr_dock.raise_()
+        self.cxr_dock.start()
+
     def open_file_for_active_view(self):
         self.open_file_for_view(self.last_active_view_index)
 
@@ -943,7 +959,7 @@ class DICOMViewer(StudyWorkflow, QtWidgets.QMainWindow):
             self.last_opened_folder = os.path.dirname(first_file)
         self._study_title_context_active = True
         self._update_window_title()
-        sorted_files = sort_files_for_mammo(file_paths)
+        sorted_files = file_paths if isinstance(file_paths, SortedStudyFiles) else sort_files_for_mammo(file_paths)
         files_for_main, _files_beyond_first_views = distribute_files(sorted_files)
         self.clear_all_views_data(preserve_title_context=True)
         # The sidebar is a folder catalogue, not an overflow bucket. Active
@@ -1180,6 +1196,8 @@ class DICOMViewer(StudyWorkflow, QtWidgets.QMainWindow):
         )
 
     def _refresh_viewer_status(self):
+        if hasattr(self, "cxr_dock") and self.cxr_dock.isVisible():
+            self.cxr_dock.sync()
         mode = self._sync_controls()
         feedback = self._notice_timer.isActive()
         if self.viewer_status.property("feedback") != feedback:
@@ -1886,6 +1904,7 @@ class DICOMViewer(StudyWorkflow, QtWidgets.QMainWindow):
             (QtGui.QPalette.ColorRole.Button, "bg_panel"),
             (QtGui.QPalette.ColorRole.ButtonText, "text_primary"),
             (QtGui.QPalette.ColorRole.Highlight, "accent"),
+            (QtGui.QPalette.ColorRole.Link, "accent"),
             (QtGui.QPalette.ColorRole.HighlightedText, "text_on_accent"),
         ):
             palette.setColor(role, QtGui.QColor(tokens[name]))
@@ -1982,6 +2001,10 @@ class DICOMViewer(StudyWorkflow, QtWidgets.QMainWindow):
             event.ignore()
             return
         self._is_closing = True
+        if hasattr(self, "cxr_dock"):
+            self.cxr_dock.pool.clear()
+            self.cxr_dock.pool.waitForDone(-1)
+            self.cxr_dock.pending.clear()
         self.study_drag.cancel()
         self._batch_load_state = None
         self._save_settings()

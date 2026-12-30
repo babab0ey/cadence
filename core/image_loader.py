@@ -302,6 +302,9 @@ def load_dicom_file(file_path, frame_index=0):
         str(dataset.get("BodyPartExamined", "N/A")), specific_character_set
     )
     view_data.view_position = str(dataset.get("ViewPosition", ""))
+    if view_data.modality == "MG":
+        from cadence_ai.mammo.eligibility import describe
+        view_data.mammo_frame = describe(dataset)
     view_data.series_description = fix_dicom_encoding(
         str(dataset.get("SeriesDescription", "")), specific_character_set
     )

@@ -12,6 +12,8 @@ class StudyWorkflow:
     home = None
 
     def show_home(self):
+        if hasattr(self, "cxr_dock"):
+            self.cxr_dock.hide()
         if self.home is None:
             from ui.home import HomePage
             self.home = HomePage(self)

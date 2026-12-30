@@ -1,0 +1,8 @@
+numpy>=2.0,<3
+onnxruntime>=1.22,<2
+opencv-python-headless>=4.10,<6
+pydicom>=3.0,<4
+pylibjpeg>=2.0
+pylibjpeg-libjpeg>=2.2
+pylibjpeg-openjpeg>=2.3
+pyjpegls>=1.5

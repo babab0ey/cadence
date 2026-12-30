@@ -7,7 +7,7 @@ from resources.design_tokens import theme_tokens
 
 
 PROJECTION_PRIORITY = [
-    "RCC", "LCC", "RMLO", "LMLO", "RXCCL", "LXCCL", "RXCCM", "LXCCM",
+    "RMLO", "LMLO", "RCC", "LCC", "RXCCL", "LXCCL", "RXCCM", "LXCCM",
     "RML", "LML", "RM", "LM", "MAG", "CV", "AX", "TAN", "RL", "FB", "TL",
     "PA", "AP", "LAT", "LL", "LATERAL", "CHEST", "CXR", "LUNGS",
     "RAP", "LAP", "RLAT", "LLAT", "R", "L",

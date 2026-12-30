@@ -3,7 +3,7 @@ from PyQt6 import QtCore
 from core.errors import wrap_unexpected_error
 from core.image_loader import apply_adjustments_pipeline, load_generic_file, load_thumbnail_qimage
 from core.logging_config import get_logger
-from core.workspace_manager import collect_study_files
+from core.workspace_manager import collect_study_files, sort_files_for_mammo
 
 
 logger = get_logger("tasks")
@@ -86,6 +86,10 @@ class SidebarPreviewTask(QtCore.QRunnable):
             self.signals.failed.emit(self.file_path, str(exc))
 
 
+class SortedStudyFiles(list):
+    """Files already ordered by the scan thread, including DICOM views."""
+
+
 class StudyScanSignals(QtCore.QObject):
     finished = QtCore.pyqtSignal(int, str, object)
 
@@ -100,6 +104,7 @@ class StudyScanTask(QtCore.QRunnable):
     def run(self):
         try:
             folder, files = collect_study_files(self.paths)
+            files = SortedStudyFiles(sort_files_for_mammo(files))
         except (OSError, ValueError):
             logger.exception("Не удалось прочитать список снимков")
             folder, files = "", []

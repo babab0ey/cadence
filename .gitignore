@@ -37,3 +37,9 @@ dicom-data/
 dicom_data/
 studies/
 exports/
+*.onnx
+*.safetensors
+*.pt
+*.pth
+.env
+.env.*

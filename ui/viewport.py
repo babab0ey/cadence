@@ -899,6 +899,18 @@ class InteractiveGraphicsView(QtWidgets.QGraphicsView):
         x, y = physical_vector(d.x(), d.y(), self.pixel_spacing)
         return QtCore.QPointF(x, y)
 
+    def drawForeground(self, painter, rect):
+        super().drawForeground(painter, rect)
+        # A view-only overlay. No scene items are added to exports or undo history.
+        layer = getattr(self, "cxr_review", None)
+        if layer is not None and layer.current(self):
+            painter.save()
+            try:
+                painter.setWorldTransform(self._annotation_transform, True)
+                layer.paint(painter, self)
+            finally:
+                painter.restore()
+
     def set_image_data(self, adjusted_array, pixel_spacing, pixmap_item, data=None):
         self.image_array_ref = adjusted_array
         self.measurement_data = data

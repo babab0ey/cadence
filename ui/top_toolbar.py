@@ -150,6 +150,10 @@ class TopToolbar(QtWidgets.QToolBar):
         self.tools_button.clicked.connect(self._show_tools_menu)
         self.undo_button = self._view_button(self._commands["undo"], "undo-2", "Отменить пометку · Ctrl+Z")
         self._layout.addStretch(1)
+        self.ai_button = self._button("scan", "ИИ-анализ ОГК и маммографии · Ctrl+Shift+I", "ИИ-анализ")
+        self.ai_button.setObjectName("cxrAnalysis")
+        self.ai_button.clicked.connect(lambda: self.actionTriggered.emit("cxr"))
+        self._bind_shortcut("Ctrl+Shift+I", self.ai_button.click)
 
         captions = {"copy_all": "Копировать все", "copy": "Копировать", "settings": ""}
         for key in captions:
@@ -237,6 +241,7 @@ class TopToolbar(QtWidgets.QToolBar):
 
     def _show_more_menu(self):
         menu = self._menu(self.more_button)
+        menu.addAction("ИИ-анализ ОГК и маммографии", self.ai_button.click)
         for key in ("open_file", "export", "export_roi"):
             menu.addAction(self._commands[key])
         menu.addSeparator()
@@ -292,6 +297,8 @@ class TopToolbar(QtWidgets.QToolBar):
         caption(self._copy_all_button, "Копировать все")
         caption(self._copy_button, "Копировать")
         caption(self.tools_button, "Инструменты")
+        self.ai_button.setVisible(w >= 1024)
+        caption(self.ai_button, "ИИ-анализ" if w >= 1280 else "ИИ")
         for i, button in enumerate(self.mode_buttons):
             caption(button, str(1 << i))
         self.segment.setFixedWidth(sum(b.width() for b in self.mode_buttons) + 10)
@@ -299,7 +306,7 @@ class TopToolbar(QtWidgets.QToolBar):
         def required():
             return self._layout.minimumSize().width() + 6
 
-        for button, label in ((folder, "Папка"), (ruler, None), (self.undo_button, None),
+        for button, label in ((self.ai_button, "ИИ"), (folder, "Папка"), (ruler, None), (self.undo_button, None),
                               (self.tools_button, "Пометки"), (tone, ""), (self.tools_button, ""), (self._copy_all_button, "Все вместе"), (folder, ""),
                               (pointer, None), (info, ""), (self._copy_all_button, ""),
                               (self._copy_button, "")):

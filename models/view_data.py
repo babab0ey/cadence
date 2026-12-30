@@ -45,6 +45,10 @@ class ViewData:
     manufacturer: str = 'N/A'
     equipment_model: str = 'N/A'
     station_name: str = 'N/A'
+    cxr_result: Optional[dict] = field(default=None, repr=False, compare=False)
+    cxr_message: str = field(default="", compare=False)
+    cxr_section: int = field(default=-1, compare=False)
+    mammo_frame: Any = field(default=None, repr=False, compare=False)
 
     def is_loaded(self) -> bool:
         return self.original_array is not None

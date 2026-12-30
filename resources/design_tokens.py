@@ -68,10 +68,32 @@ def theme_tokens(dark=False):
 
 
 def register_inter_font():
+    app = QtWidgets.QApplication.instance()
+    if app is not None and app.property("cadenceFont"):
+        return app.property("cadenceFont")
     font_path = Path(__file__).resolve().parent / "fonts" / "InterVariable.ttf"
     font_id = QtGui.QFontDatabase.addApplicationFont(str(font_path))
     families = QtGui.QFontDatabase.applicationFontFamilies(font_id)
-    return families[0] if families else "Segoe UI"
+    for family in [*families, "Segoe UI", "Arial", "DejaVu Sans"]:
+        metrics = QtGui.QFontMetrics(QtGui.QFont(family))
+        if all(metrics.inFontUcs4(ord(c)) for c in "АяЁёжЙ1234"):
+            if app is not None:
+                app.setProperty("cadenceFont", family)
+            return family
+    return QtGui.QFontDatabase.systemFont(QtGui.QFontDatabase.SystemFont.GeneralFont).family()
+
+
+def install_viewer_font():
+    """Set up the bundled Cyrillic font also for embedded and offscreen viewers."""
+    app = QtWidgets.QApplication.instance()
+    family = register_inter_font()
+    if app.font().family() == family and app.font().pixelSize() > 0:
+        return
+    font = QtGui.QFont(family)
+    font.setPixelSize(GEOMETRY["font_base"])
+    font.setHintingPreference(QtGui.QFont.HintingPreference.PreferDefaultHinting)
+    font.setStyleStrategy(QtGui.QFont.StyleStrategy.PreferAntialias)
+    app.setFont(font)
 
 
 def build_stylesheet(dark=False, font_size=15):

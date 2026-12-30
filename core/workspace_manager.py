@@ -1,6 +1,8 @@
 import os
 import re
 from collections import defaultdict
+from functools import lru_cache
+import pydicom
 from pydicom.misc import is_dicom
 from core.utils import DICOM_EXTS, IMAGE_EXTS, JSON_EXTS, SUPPORTED_EXTS
 from models.view_data import ViewData
@@ -14,7 +16,7 @@ def create_empty_view_data():
 
 
 _PROJECTIONS = [
-        "RCC", "LCC", "RMLO", "LMLO",
+        "RMLO", "LMLO", "RCC", "LCC",
         "RXCCL", "LXCCL", "RXCCM", "LXCCM",
         "RML", "LML", "RM", "LM",
         "MAG", "CV", "AX", "TAN", "RL", "FB", "TL",
@@ -35,17 +37,66 @@ _PROJECTION_PATTERN = re.compile(
     r"(?<![A-Z])(" + "|".join(sorted(_PROJECTIONS, key=len, reverse=True)) + r")(?![A-Z0-9])"
 )
 _NATURAL_NUMBER = re.compile(r"(\d+)")
+_BREAST_NAME = re.compile(r"(?<![A-Z])([RL])[\s._-]*(MLO|CC)(?![A-Z])")
+
+
+@lru_cache(maxsize=4096)
+def _breast_header(path, stamp):
+    """Only non-identifying projection tags. Warm this cache in StudyScanTask."""
+    try:
+        ds = pydicom.dcmread(path, stop_before_pixels=True, force=True,
+                            specific_tags=["Modality", "ImageLaterality", "Laterality",
+                                           "ViewPosition", "ViewCodeSequence"])
+        if ds.get("Modality") != "MG":
+            return ""
+        side = str(ds.get("ImageLaterality") or ds.get("Laterality", "")).upper()
+        view = str(ds.get("ViewPosition", "")).upper().strip()
+        if view in _PROJECTIONS[:4]:
+            return view
+        if view not in ("MLO", "CC"):
+            for code in ds.get("ViewCodeSequence", []):
+                meaning = re.sub("[^A-Z]", "", str(code.get("CodeMeaning", "")).upper())
+                if meaning in ("MEDIOLATERALOBLIQUE", "MLO"):
+                    view = "MLO"
+                elif meaning in ("CRANIOCAUDAL", "CC"):
+                    view = "CC"
+        return side + view if side in ("R", "L") and view in ("MLO", "CC") else ""
+    except Exception:
+        return ""
+
+
+def breast_projection(path):
+    if os.path.splitext(path)[1].lower() in DICOM_EXTS | {""}:
+        try:
+            st = os.stat(path)
+            code = _breast_header(os.fspath(path), (st.st_size, st.st_mtime_ns))
+            if code:
+                return code
+        except OSError:
+            pass
+    match = _BREAST_NAME.search(os.path.splitext(os.path.basename(path))[0].upper())
+    return "".join(match.groups()) if match else ""
 
 
 def get_mammo_sort_key(file_path):
     stem = os.path.splitext(os.path.basename(file_path))[0].upper()
     priorities = (_PROJECTION_ORDER[match] for match in _PROJECTION_PATTERN.findall(stem))
     natural = tuple(int(part) if part.isdigit() else part for part in _NATURAL_NUMBER.split(stem))
-    return min(priorities, default=len(_PROJECTIONS)), natural, os.fspath(file_path)
+    projection = breast_projection(file_path)
+    rank = _PROJECTION_ORDER[projection] if projection else min(priorities, default=len(_PROJECTIONS))
+    return rank, natural, os.fspath(file_path)
 
 
 def sort_files_for_mammo(file_paths):
-    return sorted(file_paths, key=get_mammo_sort_key)
+    ordered = sorted(file_paths, key=get_mammo_sort_key)
+    first, rest = {}, []
+    for path in ordered:
+        code = breast_projection(path)
+        if code and code not in first:
+            first[code] = path
+        else:
+            rest.append(path)
+    return list(first.values()) + rest if len(first) == 4 else ordered
 
 
 def supported_file_extension(path):

@@ -2,9 +2,12 @@
 
 Откройте PowerShell в папке с исходным кодом. Для сборки нужен Python 3.12.
 
+В Git хранятся исходники, настройки и контрольные суммы. Восемь файлов ONNX лежат в разделе [Releases](https://github.com/babab0ey/cadence/releases/tag/v4.1.0). Команда `scripts/get_models.py` скачивает их с GitHub и проверяет архив и каждый файл по SHA-256 из `registry.json`. Если архив уже скачан, передайте путь к нему первым аргументом. В готовых сборках этот шаг не нужен.
+
 ```powershell
 py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements-build.txt
+.\.venv\Scripts\python.exe scripts/get_models.py
 .\.venv\Scripts\python.exe main.py
 .\.venv\Scripts\python.exe -m PyInstaller --clean --noconfirm cadence.spec
 ```
@@ -12,7 +15,7 @@ py -3.12 -m venv .venv
 
 Готовый файл появится в `dist/Cadence.exe`. Чтобы собрать версию в папке, перед запуском PyInstaller выполните `$env:CADENCE_PORTABLE_DIR = '1'`. Запускайте `dist/Cadence/Cadence.exe` и оставьте каталог `_internal` рядом с ним.
 
-При первом запуске Cadence 4.0 переносит часть настроек из версии 3.2. Дальше каждая версия хранит настройки отдельно.
+Cadence 4.1 использует настройки версии 4.0. При переходе с 3.2 часть настроек переносится при первом запуске.
 
 ## Проверка перед публикацией
 
@@ -20,10 +23,12 @@ py -3.12 -m venv .venv
 $env:QT_QPA_PLATFORM = 'offscreen'
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 .\.venv\Scripts\python.exe scripts/check_release_privacy.py
+.\.venv\Scripts\python.exe -m cadence_ai.selftest
+.\.venv\Scripts\python.exe -m cadence_ai.mammo.selftest
 ```
 
 
-Проверьте запуск без установленного Python, открытие DICOM, JPEG-LS и JPEG 2000, шрифт и значки. Просмотрите снимки экрана и содержимое архивов. Исключите журналы, временные файлы и исследования пациентов. Приложите программу и контрольные суммы SHA-256 к выпуску на GitHub.
+При отсутствии моделей часть тестов пропускается. Для выпуска выполните весь набор тестов с весами. Проверьте запуск без установленного Python, открытие DICOM, JPEG-LS и JPEG 2000, шрифт и значки. Просмотрите снимки экрана и содержимое архивов. Исключите журналы, временные файлы и исследования пациентов. Приложите программу, архивы, реестр моделей и контрольные суммы SHA-256 к выпуску на GitHub.
 
 ## Авторы и лицензии
 

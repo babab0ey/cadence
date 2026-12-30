@@ -1,0 +1,775 @@
+{
+  "version": "1.1",
+  "base_revision": "fc60c3bae03bb7fde0e18c392091c62d6113d846",
+  "classes": [
+    "Atelectasis",
+    "Calcification",
+    "Cardiomegaly",
+    "Consolidation",
+    "Diffuse Nodule",
+    "Effusion",
+    "Emphysema",
+    "Fibrosis",
+    "Fracture",
+    "Mass",
+    "Nodule",
+    "Pleural Thickening",
+    "Pneumothorax",
+    "Infiltration",
+    "Pneumonia",
+    "Edema",
+    "Hernia",
+    "No Finding"
+  ],
+  "side": 448,
+  "selected": "v1.1",
+  "ensemble": [
+    [
+      "teacher",
+      true,
+      0.5
+    ],
+    [
+      "global50",
+      false,
+      0.5
+    ]
+  ],
+  "localization": {
+    "models": [
+      "base",
+      "deep"
+    ],
+    "weights": [
+      0.5,
+      0.5
+    ],
+    "beta": 0.35
+  },
+  "classifier": {
+    "PA": {
+      "Atelectasis": {
+        "n": 3315,
+        "positive": 264,
+        "available": true,
+        "a": 1.1013787610192007,
+        "b": -1.0593613395525672,
+        "balanced": 0.23214578544880674,
+        "high_sensitivity": 0.018478023063055158,
+        "target": 0.97,
+        "ece_before": 0.10153945912943102,
+        "ece_after": 0.011352277868993404,
+        "low_support": false,
+        "method": "temperature_with_bias",
+        "T": 0.907952863622151
+      },
+      "Calcification": {
+        "n": 113,
+        "positive": 9,
+        "available": false
+      },
+      "Cardiomegaly": {
+        "n": 3315,
+        "positive": 83,
+        "available": true,
+        "a": 1.2573255567262827,
+        "b": -1.2360638529808134,
+        "balanced": 0.20905239247436216,
+        "high_sensitivity": 0.006103807028134133,
+        "target": 0.97,
+        "ece_before": 0.05215462024405904,
+        "ece_after": 0.0029408182080438256,
+        "low_support": false,
+        "method": "temperature_with_bias",
+        "T": 0.795338959468632
+      },
+      "Consolidation": {
+        "n": 3315,
+        "positive": 111,
+        "available": true,
+        "a": 1.140235262674623,
+        "b": -1.204950226670732,
+        "balanced": 0.07389832333296016,
+        "high_sensitivity": 0.010994882965391198,
+        "target": 0.97,
+        "ece_before": 0.0737453363032335,
+        "ece_after": 0.007322750883183274,
+        "low_support": false,
+        "method": "temperature_with_bias",
+        "T": 0.8770119928183272
+      },
+      "Diffuse Nodule": {
+        "n": 113,
+        "positive": 0,
+        "available": false
+      },
+      "Effusion": {
+        "n": 3315,
+        "positive": 307,
+        "available": true,
+        "a": 1.1653372372695716,
+        "b": -1.1368441285811268,
+        "balanced": 0.261969440667039,
+        "high_sensitivity": 0.023015413412527795,
+        "target": 0.97,
+        "ece_before": 0.08907809184922177,
+        "ece_after": 0.00688380992235879,
+        "low_support": false,
+        "method": "temperature_with_bias",
+        "T": 0.8581206950384913
+      },
+      "Emphysema": {
+        "n": 3315,
+        "positive": 87,
+        "available": true,
+        "a": 1.1773212135369855,
+        "b": -1.397088487749368,
+        "balanced": 0.1333231958445015,
+        "high_sensitivity": 0.003685252008807942,
+        "target": 0.97,
+        "ece_before": 0.055009443955780085,
+        "ece_after": 0.009900265346247463,
+        "low_support": false,
+        "method": "temperature_with_bias",
+        "T": 0.8493858672568504
+      },
+      "Fibrosis": {
+        "n": 3315,
+        "positive": 80,
+        "available": true,
+        "a": 1.1430826819766724,
+        "b": -1.626888191951484,
+        "balanced": 0.15889696430708028,
+        "high_sensitivity": 0.009700114597380039,
+        "target": 0.97,
+        "ece_before": 0.0902595514811211,
+        "ece_after": 0.0028492930854350567,
+        "low_support": false,
+        "method": "temperature_with_bias",
+        "T": 0.8748273556824017
+      },
+      "Fracture": {
+        "n": 113,
+        "positive": 13,
+        "available": false
+      },
+      "Mass": {
+        "n": 3315,
+        "positive": 163,
+        "available": true,
+        "a": 1.0933575716773973,
+        "b": -1.3695486185947303,
+        "balanced": 0.1882066851434164,
+        "high_sensitivity": 0.012829161478620113,
+        "target": 0.97,
+        "ece_before": 0.09390807599546058,
+        "ece_after": 0.00736747899412603,
+        "low_support": false,
+        "method": "temperature_with_bias",
+        "T": 0.9146138700679862
+      },
+      "Nodule": {
+        "n": 3315,
+        "positive": 189,
+        "available": true,
+        "a": 1.1085546283130485,
+        "b": -1.2770553984584008,
+        "balanced": 0.1665491320762067,
+        "high_sensitivity": 0.02191178224512922,
+        "target": 0.97,
+        "ece_before": 0.10951625066790177,
+        "ece_after": 0.008050847527480823,
+        "low_support": false,
+        "method": "temperature_with_bias",
+        "T": 0.9020755265094672
+      },
+      "Pleural Thickening": {
+        "n": 3315,
+        "positive": 95,
+        "available": true,
+        "a": 1.1166300279150387,
+        "b": -1.8364899862374473,
+        "balanced": 0.12036459475530155,
+        "high_sensitivity": 0.007001821541926684,
+        "target": 0.97,
+        "ece_before": 0.1158834983795539,
+        "ece_after": 0.001036164642648746,
+        "low_support": false,
+        "method": "temperature_with_bias",
+        "T": 0.895551771849796
+      },
+      "Pneumothorax": {
+        "n": 3315,
+        "positive": 159,
+        "available": true,
+        "a": 1.3688577641513917,
+        "b": -0.7958046659265869,
+        "balanced": 0.18153678605306936,
+        "high_sensitivity": 0.00877786370637199,
+        "target": 0.97,
+        "ece_before": 0.06298973381718352,
+        "ece_after": 0.0048245724058555775,
+        "low_support": false,
+        "method": "temperature_with_bias",
+        "T": 0.7305360908844601
+      },
+      "Infiltration": {
+        "n": 3315,
+        "positive": 449,
+        "available": true,
+        "a": 1.420381143533447,
+        "b": -0.6932681990322095,
+        "balanced": 0.12256068355331358,
+        "high_sensitivity": 0.058800007629355916,
+        "target": 0.97,
+        "ece_before": 0.15799932394436736,
+        "ece_after": 0.016590308146583483,
+        "low_support": false,
+        "method": "temperature_with_bias",
+        "T": 0.704036381046516
+      },
+      "Pneumonia": {
+        "n": 3315,
+        "positive": 24,
+        "available": true,
+        "a": 1.0441888854308936,
+        "b": -2.2859071394773003,
+        "balanced": 0.032713640702376375,
+        "high_sensitivity": 0.0017659374261587359,
+        "target": 0.97,
+        "ece_before": 0.06369053658146041,
+        "ece_after": 0.00017239118698923715,
+        "low_support": true,
+        "method": "temperature_with_bias",
+        "T": 0.957681137917247
+      },
+      "Edema": {
+        "n": 3315,
+        "positive": 5,
+        "available": false
+      },
+      "Hernia": {
+        "n": 3315,
+        "positive": 23,
+        "available": true,
+        "a": 1.5571103233794568,
+        "b": -0.288915629062144,
+        "balanced": 0.15728260179262982,
+        "high_sensitivity": 0.0004017417188646088,
+        "target": 0.97,
+        "ece_before": 0.01688380316646865,
+        "ece_after": 0.002966970467776213,
+        "low_support": true,
+        "method": "temperature_with_bias",
+        "T": 0.6422152528214323
+      },
+      "No Finding": {
+        "n": 3315,
+        "positive": 1956,
+        "available": true,
+        "method": "temperature",
+        "T": 0.8377305789147005,
+        "a": 1.1937012031905572,
+        "b": 0.0,
+        "balanced": 0.40534572998413093,
+        "high_sensitivity": 0.23844888758634072,
+        "target": 0.97,
+        "ece_before": 0.04423520628712505,
+        "ece_after": 0.03251129954926697,
+        "low_support": false
+      }
+    },
+    "AP": {
+      "Atelectasis": {
+        "n": 1880,
+        "positive": 238,
+        "available": true,
+        "a": 1.2516849603853837,
+        "b": -0.9297112757175435,
+        "balanced": 0.20137267724650101,
+        "high_sensitivity": 0.045924398280099026,
+        "target": 0.95,
+        "ece_before": 0.14093663365525472,
+        "ece_after": 0.01388540995552294,
+        "low_support": false,
+        "method": "temperature_with_bias",
+        "T": 0.7989230770114135
+      },
+      "Calcification": {
+        "n": 45,
+        "positive": 1,
+        "available": false
+      },
+      "Cardiomegaly": {
+        "n": 1880,
+        "positive": 56,
+        "available": true,
+        "a": 1.1663210694103534,
+        "b": -1.3224567762148487,
+        "balanced": 0.14182948536548132,
+        "high_sensitivity": 0.009051565544025902,
+        "target": 0.95,
+        "ece_before": 0.06761786090199781,
+        "ece_after": 0.005142775377957107,
+        "low_support": false,
+        "method": "temperature_with_bias",
+        "T": 0.8573968405677187
+      },
+      "Consolidation": {
+        "n": 1880,
+        "positive": 123,
+        "available": true,
+        "a": 0.9911807399526119,
+        "b": -1.302063139588511,
+        "balanced": 0.1288331156692261,
+        "high_sensitivity": 0.027059413887114938,
+        "target": 0.95,
+        "ece_before": 0.12106704566237758,
+        "ece_after": 0.0043882323216746354,
+        "low_support": false,
+        "method": "temperature_with_bias",
+        "T": 1.0088977314549208
+      },
+      "Diffuse Nodule": {
+        "n": 45,
+        "positive": 7,
+        "available": false
+      },
+      "Effusion": {
+        "n": 1880,
+        "positive": 245,
+        "available": true,
+        "a": 1.0190945366395312,
+        "b": -1.1469869019984886,
+        "balanced": 0.2635629372918937,
+        "high_sensitivity": 0.05807452762952341,
+        "target": 0.95,
+        "ece_before": 0.12772335659332568,
+        "ece_after": 0.022869872699805668,
+        "low_support": false,
+        "method": "temperature_with_bias",
+        "T": 0.9812632332398763
+      },
+      "Emphysema": {
+        "n": 1880,
+        "positive": 35,
+        "available": true,
+        "a": 1.1037047285410178,
+        "b": -1.6326865098104988,
+        "balanced": 0.23729428518107706,
+        "high_sensitivity": 0.012515280770720227,
+        "target": 0.95,
+        "ece_before": 0.0417704786776642,
+        "ece_after": 0.008260650707875688,
+        "low_support": true,
+        "method": "temperature_with_bias",
+        "T": 0.9060394271590151
+      },
+      "Fibrosis": {
+        "n": 1880,
+        "positive": 8,
+        "available": false
+      },
+      "Fracture": {
+        "n": 45,
+        "positive": 5,
+        "available": false
+      },
+      "Mass": {
+        "n": 1880,
+        "positive": 63,
+        "available": true,
+        "a": 1.175650634329891,
+        "b": -1.5309343293167055,
+        "balanced": 0.10015666631051381,
+        "high_sensitivity": 0.01841466062273771,
+        "target": 0.95,
+        "ece_before": 0.0981782387818409,
+        "ece_after": 0.009259305643166002,
+        "low_support": false,
+        "method": "temperature_with_bias",
+        "T": 0.8505928298758499
+      },
+      "Nodule": {
+        "n": 1880,
+        "positive": 88,
+        "available": true,
+        "a": 1.3501662882810659,
+        "b": -0.7457509388620739,
+        "balanced": 0.15919152487268526,
+        "high_sensitivity": 0.018913343434323292,
+        "target": 0.95,
+        "ece_before": 0.08151984386493502,
+        "ece_after": 0.004583419264357337,
+        "low_support": false,
+        "method": "temperature_with_bias",
+        "T": 0.7406495101230292
+      },
+      "Pleural Thickening": {
+        "n": 1880,
+        "positive": 19,
+        "available": true,
+        "a": 1.3163533161073766,
+        "b": -1.4552333452212731,
+        "balanced": 0.03971519294494653,
+        "high_sensitivity": 0.003312756785277507,
+        "target": 0.95,
+        "ece_before": 0.06274255930706533,
+        "ece_after": 0.0019162418162252811,
+        "low_support": true,
+        "method": "temperature_with_bias",
+        "T": 0.7596744641150953
+      },
+      "Pneumothorax": {
+        "n": 1880,
+        "positive": 36,
+        "available": true,
+        "a": 1.152395513558414,
+        "b": -1.490569704376264,
+        "balanced": 0.09151062062929485,
+        "high_sensitivity": 0.004908693591712017,
+        "target": 0.95,
+        "ece_before": 0.06054378547694553,
+        "ece_after": 0.0033252596764759045,
+        "low_support": true,
+        "method": "temperature_with_bias",
+        "T": 0.8677576302880241
+      },
+      "Infiltration": {
+        "n": 1880,
+        "positive": 373,
+        "available": true,
+        "a": 1.1862545533211204,
+        "b": -0.7550319546246687,
+        "balanced": 0.18855514985711033,
+        "high_sensitivity": 0.09250626385163371,
+        "target": 0.95,
+        "ece_before": 0.1431791876688302,
+        "ece_after": 0.018449733692606513,
+        "low_support": false,
+        "method": "temperature_with_bias",
+        "T": 0.8429893880704868
+      },
+      "Pneumonia": {
+        "n": 1880,
+        "positive": 23,
+        "available": true,
+        "a": 1.361286936298298,
+        "b": -1.6721215355582153,
+        "balanced": 0.07611305140562286,
+        "high_sensitivity": 0.004559772043597622,
+        "target": 0.95,
+        "ece_before": 0.08763827452674858,
+        "ece_after": 0.00022726808011645953,
+        "low_support": true,
+        "method": "temperature_with_bias",
+        "T": 0.7345989837522915
+      },
+      "Edema": {
+        "n": 1880,
+        "positive": 82,
+        "available": true,
+        "a": 1.17617184581926,
+        "b": -1.5182508087041058,
+        "balanced": 0.15323997141890852,
+        "high_sensitivity": 0.02372440095340721,
+        "target": 0.95,
+        "ece_before": 0.10902738983943497,
+        "ece_after": 0.005857012141205215,
+        "low_support": false,
+        "method": "temperature_with_bias",
+        "T": 0.8502158962183388
+      },
+      "Hernia": {
+        "n": 1880,
+        "positive": 2,
+        "available": false
+      },
+      "No Finding": {
+        "n": 1880,
+        "positive": 1039,
+        "available": true,
+        "a": 1.16116393266917,
+        "b": -0.032494281202878214,
+        "balanced": 0.3487727503427136,
+        "high_sensitivity": 0.24324441324398632,
+        "target": 0.95,
+        "ece_before": 0.032796212773376236,
+        "ece_after": 0.02376897940568272,
+        "low_support": false,
+        "method": "temperature_with_bias",
+        "T": 0.8612048409920017
+      }
+    }
+  },
+  "detector": {
+    "PA": {
+      "Atelectasis": {
+        "n": 341,
+        "positive": 10,
+        "available": false
+      },
+      "Calcification": {
+        "n": 565,
+        "positive": 6,
+        "available": false
+      },
+      "Cardiomegaly": {
+        "n": 281,
+        "positive": 4,
+        "available": false
+      },
+      "Consolidation": {
+        "n": 299,
+        "positive": 28,
+        "available": true,
+        "a": 1.6118325134388873,
+        "b": 0.2133763696586809,
+        "balanced": 0.23579535569732038,
+        "high_sensitivity": 0.05614779791391549,
+        "target": 0.95,
+        "ece_before": 0.06100812793924143,
+        "ece_after": 0.020474783490215497,
+        "low_support": true
+      },
+      "Diffuse Nodule": {
+        "n": 348,
+        "positive": 0,
+        "available": false
+      },
+      "Effusion": {
+        "n": 368,
+        "positive": 27,
+        "available": true,
+        "a": 1.747718854616954,
+        "b": -0.19182127218362616,
+        "balanced": 0.19952098810399022,
+        "high_sensitivity": 0.05527230907958331,
+        "target": 0.95,
+        "ece_before": 0.0688701593241106,
+        "ece_after": 0.020721251346078433,
+        "low_support": true
+      },
+      "Emphysema": {
+        "n": 292,
+        "positive": 6,
+        "available": false
+      },
+      "Fibrosis": {
+        "n": 411,
+        "positive": 5,
+        "available": false
+      },
+      "Fracture": {
+        "n": 544,
+        "positive": 3,
+        "available": false
+      },
+      "Mass": {
+        "n": 457,
+        "positive": 6,
+        "available": false
+      },
+      "Nodule": {
+        "n": 562,
+        "positive": 13,
+        "available": false
+      },
+      "Pleural Thickening": {
+        "n": 473,
+        "positive": 13,
+        "available": false
+      },
+      "Pneumothorax": {
+        "n": 474,
+        "positive": 10,
+        "available": false
+      },
+      "Infiltration": {
+        "n": 0,
+        "positive": 0,
+        "available": false
+      },
+      "Pneumonia": {
+        "n": 0,
+        "positive": 0,
+        "available": false
+      }
+    },
+    "AP": {
+      "Atelectasis": {
+        "n": 131,
+        "positive": 1,
+        "available": false
+      },
+      "Calcification": {
+        "n": 224,
+        "positive": 1,
+        "available": false
+      },
+      "Cardiomegaly": {
+        "n": 83,
+        "positive": 6,
+        "available": false
+      },
+      "Consolidation": {
+        "n": 102,
+        "positive": 44,
+        "available": true,
+        "a": 1.6059016517808586,
+        "b": 1.3101148604857593,
+        "balanced": 0.4601643486676618,
+        "high_sensitivity": 0.1396655804346452,
+        "target": 0.95,
+        "ece_before": 0.17179978731100284,
+        "ece_after": 0.09356984980571756,
+        "low_support": true
+      },
+      "Diffuse Nodule": {
+        "n": 106,
+        "positive": 10,
+        "available": false
+      },
+      "Effusion": {
+        "n": 97,
+        "positive": 31,
+        "available": true,
+        "a": 1.4076939670912403,
+        "b": 0.6850034289866541,
+        "balanced": 0.3465799918400074,
+        "high_sensitivity": 0.19482600645017245,
+        "target": 0.95,
+        "ece_before": 0.09583171425669425,
+        "ece_after": 0.0849903016201889,
+        "low_support": true
+      },
+      "Emphysema": {
+        "n": 114,
+        "positive": 1,
+        "available": false
+      },
+      "Fibrosis": {
+        "n": 147,
+        "positive": 0,
+        "available": false
+      },
+      "Fracture": {
+        "n": 223,
+        "positive": 3,
+        "available": false
+      },
+      "Mass": {
+        "n": 178,
+        "positive": 4,
+        "available": false
+      },
+      "Nodule": {
+        "n": 225,
+        "positive": 2,
+        "available": false
+      },
+      "Pleural Thickening": {
+        "n": 186,
+        "positive": 0,
+        "available": false
+      },
+      "Pneumothorax": {
+        "n": 195,
+        "positive": 1,
+        "available": false
+      },
+      "Infiltration": {
+        "n": 0,
+        "positive": 0,
+        "available": false
+      },
+      "Pneumonia": {
+        "n": 0,
+        "positive": 0,
+        "available": false
+      }
+    }
+  },
+  "opacity": {
+    "PA": {
+      "presence": {
+        "n": 711,
+        "positive": 71,
+        "available": true,
+        "a": 0.8452749564348963,
+        "b": -0.8044105189471452,
+        "balanced": 0.24349624769581918,
+        "high_sensitivity": 0.027123604828988634,
+        "target": 0.97,
+        "ece_before": 0.051159515310561336,
+        "ece_after": 0.020080581995495755,
+        "low_support": false
+      },
+      "localization": {
+        "n": 1578,
+        "positive": 64,
+        "available": true,
+        "a": 0.920433941368237,
+        "b": -0.24468766411935858,
+        "balanced": 0.16715275729123202,
+        "high_sensitivity": 0.004385382496592489,
+        "target": 0.97,
+        "ece_before": 0.0068246938849318185,
+        "ece_after": 0.005187123945719699,
+        "low_support": false
+      }
+    },
+    "AP": {
+      "presence": {
+        "n": 493,
+        "positive": 169,
+        "available": true,
+        "a": 0.908795132375126,
+        "b": -0.712086768791336,
+        "balanced": 0.35082610562255495,
+        "high_sensitivity": 0.1358518492288072,
+        "target": 0.95,
+        "ece_before": 0.11801680464265442,
+        "ece_after": 0.03456042888338197,
+        "low_support": false
+      },
+      "localization": {
+        "n": 975,
+        "positive": 170,
+        "available": true,
+        "a": 1.1196749384116305,
+        "b": -0.13861004380349676,
+        "balanced": 0.2475659111344095,
+        "high_sensitivity": 0.07108955302388803,
+        "target": 0.95,
+        "ece_before": 0.03634394813523007,
+        "ece_after": 0.024564678528123458,
+        "low_support": false
+      }
+    }
+  },
+  "groups_sha256": "39ed40fe1f793382a70e57d9e47b6974a5ca05faedae6bd707700bf392758984",
+  "rsna_sha256": "dcae3bc5ac8fa6b7aa8e3024c8675f18aee86c1c3725ec5f89dfba3b3975e920",
+  "models": [
+    "cxr_anatomy_seg",
+    "cxr_opacity",
+    "cxr_pathology_det",
+    "deep",
+    "cxr_teacher",
+    "global50"
+  ],
+  "hashes": {
+    "cxr_anatomy_seg.onnx": "1aefa94b0167a2ffdbc95a7ec55d95a55a3998550d8d0b33d28896840e5d68d4",
+    "anatomy.safetensors": "4860ce48c7df528da58be6dbeed931819f00570ea9057a6e72ffb9ee8de1c37c",
+    "cxr_opacity.onnx": "ab3d7235985e019aed1c635c4ca8265dd8f599641abd0e5e42a2230642c74a74",
+    "rsna768.safetensors": "ab5bd62f9c7de7b4d00870a88dd6285f96ececd47c3a0a73abb4b6ea84e401ac",
+    "cxr_pathology_det.onnx": "43582bd12067c520c59afd69869c9b2de11640bc923011b844caaf7b06616d1d",
+    "detector.safetensors": "98bc284de3870af0a699ba523026786b935f6bf02ebd3b1b27d1a5fef4a0dad1",
+    "deep.safetensors": "45b1a3bbd7f3b34ab62f2248e3a123d16f50b9b15f3d2e98016de41547bbf806",
+    "deep.onnx": "73322d1d8e7d34296af6dab91f1c0cd2b08dcf9dff6e73b021bb8b2e92878444",
+    "cxr_teacher.onnx": "72cefc74e7fe60909fe111bd630aba430fbc0ffbc91897066844343e2f25def6",
+    "classifier_teacher.safetensors": "99706248fa84054365e7deda463707f0e263006a69fb86ad5d1741f7657593e6",
+    "global50.safetensors": "48ffd43aa449c0345a8f276f8fc61dd943a466f4fad578aac40b8885bd150e7c",
+    "global50.onnx": "4682945b82ba786f3a66aeba16da7e1d5c92e72fb9ab95bfe9ab6beed2f4a3ca"
+  }
+}

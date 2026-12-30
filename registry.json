@@ -1,0 +1,54 @@
+{
+  "version": "4.1.0",
+  "active": {
+    "cxr": "cxr/v1.1",
+    "mammo": "mammo/v1"
+  },
+  "source": "babab0ey/cadence-ai",
+  "revision": "ebc1507c1d9240c50465b5b6ecc36c1bf35873ef",
+  "archive": "Cadence-4.1-models.zip",
+  "files": {
+    "cadence_ai/models/cxr_anatomy_seg.onnx": {
+      "sha256": "1aefa94b0167a2ffdbc95a7ec55d95a55a3998550d8d0b33d28896840e5d68d4",
+      "bytes": 45603566,
+      "module": "cxr/v1.1"
+    },
+    "cadence_ai/models/cxr_opacity.onnx": {
+      "sha256": "ab3d7235985e019aed1c635c4ca8265dd8f599641abd0e5e42a2230642c74a74",
+      "bytes": 45759862,
+      "module": "cxr/v1.1"
+    },
+    "cadence_ai/models/cxr_pathology_det.onnx": {
+      "sha256": "43582bd12067c520c59afd69869c9b2de11640bc923011b844caaf7b06616d1d",
+      "bytes": 45780264,
+      "module": "cxr/v1.1"
+    },
+    "cadence_ai/models/cxr_teacher.onnx": {
+      "sha256": "72cefc74e7fe60909fe111bd630aba430fbc0ffbc91897066844343e2f25def6",
+      "bytes": 85316968,
+      "module": "cxr/v1.1"
+    },
+    "cadence_ai/models/deep.onnx": {
+      "sha256": "73322d1d8e7d34296af6dab91f1c0cd2b08dcf9dff6e73b021bb8b2e92878444",
+      "bytes": 86272022,
+      "module": "cxr/v1.1"
+    },
+    "cadence_ai/models/global50.onnx": {
+      "sha256": "4682945b82ba786f3a66aeba16da7e1d5c92e72fb9ab95bfe9ab6beed2f4a3ca",
+      "bytes": 94311735,
+      "module": "cxr/v1.1"
+    },
+    "cadence_ai/mammo/models/model.onnx": {
+      "sha256": "3b3fb33d2616eb9094ba4c8946b2e9f35ef347061210891650e931254ba6d457",
+      "bytes": 85828629,
+      "module": "mammo/v1"
+    },
+    "cadence_ai/mammo/models/previous.onnx": {
+      "sha256": "085b966612fe5c88f86abe2f28ff6f9a209af06011b78ae73d11e6240130ffdd",
+      "bytes": 85828629,
+      "module": "mammo/v1"
+    }
+  },
+  "archive_sha256": "33a5d8becc19edd1a06f2db21503ac70d918940cc8512ea9c6524aabb7eec257",
+  "archive_bytes": 534938148
+}
